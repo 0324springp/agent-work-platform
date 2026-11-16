@@ -1,0 +1,58 @@
+name: 功能建议
+description: 提议新能力或改进现有行为
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提之前建议先看一眼仓库里的 `docs/ROADMAP.md`，
+        有些想法已经排期了。项目当前优先把 M3 / M4 收尾到「可日用」，
+        M5 并行编排与 M6 打磨还没开始，这类建议欢迎讨论但短期不一定实现。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决什么问题
+      description: 说清实际场景，别只描述想要的按钮或界面
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议怎么做
+      description: 你心里的方案，以及它和现有功能怎么相处
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 考虑过的替代方案
+      description: 有没有不用改代码就能绕过去的办法
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 大致属于
+      options:
+        - CLI 会话与终端
+        - GUI Agent 监护 / 嵌入
+        - Diff 审阅
+        - 历史归档 / 搜索
+        - 打包 / 分发 / 签名
+        - 其它
+  - type: dropdown
+    id: pr
+    attributes:
+      label: 愿意动手提 PR 吗
+      options:
+        - 愿意，先等我确认方案
+        - 可以帮忙测试 / 提供样本
+        - 只提想法
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索现有 Issue 与讨论
+          required: true
+        - label: 这不是安全或隐私问题（那类请走 SECURITY.md 私下报告）
+          required: true

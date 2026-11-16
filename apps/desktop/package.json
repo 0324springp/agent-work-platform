@@ -1,0 +1,51 @@
+{
+  "name": "@awp/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AgentWorkPlatform 桌面应用",
+  "author": "0324springp",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "start": "electron .",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "dist": "electron-builder --config electron-builder.yml",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "rebuild": "electron-rebuild -f -w node-pty,better-sqlite3"
+  },
+  "dependencies": {
+    "@fontsource-variable/cascadia-code": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "better-sqlite3": "13.1.1",
+    "node-pty": "1.1.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@awp/adapters": "workspace:*",
+    "@awp/core": "workspace:*",
+    "@awp/parsers": "workspace:*",
+    "@awp/registry": "workspace:*",
+    "@awp/ui": "workspace:*",
+    "@electron/rebuild": "4.2.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-webgl": "0.19.0",
+    "@xterm/xterm": "6.0.0",
+    "clsx": "2.1.1",
+    "electron": "45.3.1",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "zustand": "5.1.0"
+  }
+}

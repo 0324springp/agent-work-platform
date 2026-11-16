@@ -1,0 +1,24 @@
+{
+  "name": "agent-work-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "统一管理本机所有编程 Agent 的桌面工作台",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @awp/desktop dev",
+    "start": "pnpm --filter @awp/desktop build && pnpm --filter @awp/desktop start",
+    "build": "pnpm --filter @awp/desktop build",
+    "dist": "pnpm build:bridge && pnpm --filter @awp/desktop build && pnpm --filter @awp/desktop dist",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "verify:release": "node scripts/verify-release.mjs",
+    "sign:release": "node scripts/sign-release.mjs",
+    "build:bridge": "node scripts/build-bridge.mjs",
+    "rebuild": "pnpm --filter @awp/desktop rebuild"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

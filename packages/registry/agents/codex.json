@@ -1,0 +1,26 @@
+{
+  "id": "codex",
+  "name": "Codex CLI",
+  "kind": "cli",
+  "control": "pty",
+  "description": "OpenAI Codex CLI，历史在 ~/.codex/sessions（rollout JSONL）",
+  "executables": ["codex"],
+  "versionArgs": ["--version"],
+  "spawn": { "args": [], "env": {} },
+  "capabilities": ["pty", "history-jsonl", "headless-json"],
+  "discover": [
+    {
+      "globs": [
+        "%USERPROFILE%/.codex/sessions/**/*.jsonl",
+        "%USERPROFILE%/.codex/archived_sessions/**/*.jsonl"
+      ],
+      "parser": "codex"
+    }
+  ],
+  "home": ["%USERPROFILE%/.codex"],
+  "installHints": {
+    "appDataDirs": ["%APPDATA%/npm"],
+    "registryNames": [],
+    "appPaths": ["%APPDATA%/npm/codex.cmd"]
+  }
+}

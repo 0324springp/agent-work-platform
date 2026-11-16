@@ -1,0 +1,22 @@
+appId: com.agentworkplatform.desktop
+productName: AgentWorkPlatform
+directories:
+  buildResources: build
+  output: ../../release
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: ../../native/agent-bridge/target/release/agent-bridge.exe
+    to: agent-bridge.exe
+asar: true
+npmRebuild: false
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true

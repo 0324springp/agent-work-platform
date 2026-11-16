@@ -1,0 +1,39 @@
+node_modules/
+target/
+out/
+dist/
+release/
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+.vite/
+.workbuddy/memory/
+
+# 本地配置与凭据（公开仓库绝不入库）
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+*.key
+certs/
+secrets/
+
+# 本地数据库 / 运行时数据
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# 编辑器 / 测试产物
+.vscode/
+.idea/
+coverage/
+
+# 维护者内部文档：本地保留，不随公开仓库发布（进度 / 待办 / 验收 / 采购决策）
+docs/PROGRESS.md
+docs/TODO.md
+docs/RELEASE-CHECKLIST.md
+docs/CODE-SIGNING.md

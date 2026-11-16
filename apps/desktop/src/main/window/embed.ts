@@ -1,0 +1,586 @@
+import { BrowserWindow } from 'electron'
+import { IPC, type SessionRecord, type ThumbRectInput } from '@awp/core'
+import {
+  bridge,
+  type EmbedStateInfo,
+  type OverlayStateInfo
+} from '../bridge/client'
+import { updateSession } from '../db/repositories'
+import { createLogger } from '../logger'
+import { thumbnailManager } from './thumbnail'
+
+const log = createLogger('embed')
+const HEALTH_INTERVAL = 2000
+/** WS_EX_NOREDIRECTIONBITMAP：DirectComposition 窗口，SetParent 子窗口会黑屏 */
+const WS_EX_NOREDIRECTIONBITMAP = 0x0020_0000
+
+type EmbedKind = 'child' | 'overlay'
+
+interface EmbedBinding {
+  sessionId: string
+  pid: number
+  targetHwnd: number
+  rect: { x: number; y: number; width: number; height: number }
+  /** 当前是否显示（主窗口最小化、切到其它会话时为 false） */
+  visible: boolean
+  /** 渲染层是否希望它显示：切换会话只把 active 置 false，嵌入关系保留 */
+  active: boolean
+  kind: EmbedKind
+  /** bridge 记录的原始状态，用于 bridge 崩溃后还原 */
+  original: EmbedStateInfo | OverlayStateInfo | null
+}
+
+interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+class EmbedManager {
+  private window: BrowserWindow | null = null
+  private parentHwnd = 0
+  private bindings = new Map<string, EmbedBinding>()
+  private pending = new Map<string, Promise<boolean>>()
+  /** 渲染层期望的可见性；切换会话时为 false，用于处理「嵌入尚未完成就切走」的竞态 */
+  private requested = new Map<string, boolean>()
+  private clientSize: { width: number; height: number } | null = null
+  private healthTimer: ReturnType<typeof setInterval> | null = null
+  private bridgePid: number | null = null
+
+  attach(window: BrowserWindow): void {
+    this.window = window
+    this.parentHwnd = nativeHandleOf(window)
+    window.on('resize', () => {
+      this.clientSize = null
+    })
+    // 浮层嵌入是独立顶层窗口，主窗口移动时必须重算屏幕坐标
+    window.on('move', () => {
+      void this.reapplyOverlays()
+      if (window.isFocused()) void this.raiseOverlays(true)
+    })
+    // Electron 的 DirectComposition 表面可能盖住 owned window：聚焦时主动置顶
+    window.on('focus', () => void this.raiseOverlays(true))
+    window.on('show', () => {
+      if (window.isFocused()) void this.raiseOverlays(true)
+    })
+    window.on('blur', () => void this.handleBlur())
+    window.on('minimize', () => void this.setAllVisible(false))
+    window.on('restore', () => void this.setAllVisible(true))
+    window.on('closed', () => this.dispose())
+  }
+
+  isEmbedded(sessionId: string): boolean {
+    return this.bindings.has(sessionId) || this.pending.has(sessionId)
+  }
+
+  async embed(session: SessionRecord, input: ThumbRectInput): Promise<boolean> {
+    if (!this.window || !this.parentHwnd || !session.hwnd) return false
+    this.requested.set(session.id, true)
+    const pending = this.pending.get(session.id)
+    if (pending) return pending
+
+    const task = this.doEmbed(session, input).finally(() => {
+      this.pending.delete(session.id)
+    })
+    this.pending.set(session.id, task)
+    return task
+  }
+
+  private async doEmbed(session: SessionRecord, input: ThumbRectInput): Promise<boolean> {
+    if (!session.hwnd) return false
+    // 嵌入与 DWM 缩略图互斥，避免原生子窗口和浮层叠在一起
+    await thumbnailManager.unbind(session.id)
+
+    const rect = this.toPhysical(input, await this.getClientSize(input))
+    const existing = this.bindings.get(session.id)
+    if (existing && existing.targetHwnd === session.hwnd) {
+      existing.rect = rect
+      existing.active = true
+      existing.visible = true
+      const ok = await this.applyBounds(existing)
+      if (ok) await this.setBindingVisible(existing, true)
+      return ok
+    }
+    if (existing) await this.detach(session.id)
+
+    const binding = await this.attachBinding(
+      session.id,
+      session.pid ?? 0,
+      session.hwnd,
+      rect,
+      this.requested.get(session.id) ?? true
+    )
+    if (!binding) {
+      log.warn('窗口嵌入失败', {
+        sessionId: session.id,
+        hwnd: session.hwnd,
+        parentHwnd: this.parentHwnd,
+        agentId: session.agentId
+      })
+      return false
+    }
+    this.bindings.set(session.id, binding)
+    this.startHealthCheck()
+    // attach 会强制显示窗口；如果渲染层已经切走，立刻隐藏，但保留嵌入关系
+    if (!binding.active) await this.setBindingVisible(binding, false)
+    if (binding.kind === 'overlay') {
+      // 目标应用仍在使用 DirectComposition：浮层嵌入可用性较差，提示用户重启应用
+      broadcastEmbedHint(session.id, 'overlay-dcomp')
+    }
+    log.info(binding.kind === 'overlay' ? '窗口已浮层嵌入' : '窗口已子窗口嵌入', {
+      sessionId: session.id,
+      hwnd: session.hwnd,
+      rect
+    })
+    return true
+  }
+
+  /**
+   * 根据目标窗口样式选择嵌入方式：
+   * - 普通窗口（有重定向表面）用 SetParent 子窗口嵌入，随主窗口裁剪 / 移动；
+   * - DirectComposition 窗口（WS_EX_NOREDIRECTIONBITMAP）作为子窗口会黑屏，
+   *   退化为浮层（改 owner + 覆盖预览区）。
+   */
+  private async attachBinding(
+    sessionId: string,
+    pid: number,
+    hwnd: number,
+    rect: Rect,
+    active = true
+  ): Promise<EmbedBinding | null> {
+    const info = await bridge.windowInfo(hwnd)
+    if (info && info.exists === false) return null
+    const exstyle = info?.exstyle ?? 0
+    const dcomp = (exstyle & WS_EX_NOREDIRECTIONBITMAP) !== 0
+    const kind: EmbedKind = dcomp ? 'overlay' : 'child'
+    // 窗口可能由 launcher 转发创建，以窗口真实所属进程为准（用于窗口重建后重新定位）
+    const ownerPid = typeof info?.pid === 'number' && info.pid > 0 ? info.pid : pid
+    if (dcomp) {
+      log.warn('目标窗口使用 DirectComposition，退化为浮层嵌入', {
+        sessionId,
+        hwnd,
+        exstyle: `0x${exstyle.toString(16)}`
+      })
+    }
+
+    const original =
+      kind === 'overlay'
+        ? await bridge.overlayAttach({
+            parentHwnd: this.parentHwnd,
+            targetHwnd: hwnd,
+            ...rect
+          })
+        : await bridge.embedWindow({
+            parentHwnd: this.parentHwnd,
+            targetHwnd: hwnd,
+            ...rect
+          })
+    if (!original) return null
+    if (kind === 'overlay') {
+      await bridge.overlayRaise(hwnd, true)
+    }
+    return {
+      sessionId,
+      pid: ownerPid,
+      targetHwnd: hwnd,
+      rect,
+      visible: active,
+      active,
+      kind,
+      original
+    }
+  }
+
+  private async applyBounds(binding: EmbedBinding): Promise<boolean> {
+    if (binding.kind === 'overlay') {
+      return bridge.overlaySetBounds({ targetHwnd: binding.targetHwnd, ...binding.rect })
+    }
+    return bridge.embedSetBounds({ targetHwnd: binding.targetHwnd, ...binding.rect })
+  }
+
+  private async setBindingVisible(binding: EmbedBinding, visible: boolean): Promise<void> {
+    if (binding.kind === 'overlay') {
+      await bridge.overlaySetVisible(binding.targetHwnd, visible)
+    } else {
+      await bridge.embedSetVisible(binding.targetHwnd, visible)
+    }
+  }
+
+  async update(session: SessionRecord, input: ThumbRectInput): Promise<boolean> {
+    if (!session.hwnd) return false
+    return this.embed(session, input)
+  }
+
+  async setVisible(sessionId: string, visible: boolean): Promise<void> {
+    this.requested.set(sessionId, visible)
+    const binding = this.bindings.get(sessionId)
+    if (!binding) return
+    binding.active = visible
+    binding.visible = visible
+    await this.setBindingVisible(binding, visible)
+    // 隐藏时如果键盘焦点还在目标窗口，交回工作台，否则按键会继续发给不可见窗口
+    if (!visible) this.window?.webContents.focus()
+  }
+
+  async detach(sessionId: string): Promise<void> {
+    const pending = this.pending.get(sessionId)
+    if (pending) {
+      try {
+        await pending
+      } catch {
+        /* ignore */
+      }
+    }
+    const binding = this.bindings.get(sessionId)
+    if (!binding) {
+      this.requested.delete(sessionId)
+      return
+    }
+    this.bindings.delete(sessionId)
+    this.requested.delete(sessionId)
+    this.stopHealthCheckIfIdle()
+
+    if (binding.kind === 'overlay') {
+      const ok = await bridge.overlayDetach(binding.targetHwnd)
+      if (!ok && binding.original) {
+        await bridge.overlayRestore({
+          targetHwnd: binding.targetHwnd,
+          ...flattenOverlay(binding.original as OverlayStateInfo)
+        })
+      }
+    } else {
+      const ok = await bridge.detachWindow(binding.targetHwnd)
+      if (!ok && binding.original) {
+        await bridge.restoreEmbed({
+          targetHwnd: binding.targetHwnd,
+          ...flatten(binding.original as EmbedStateInfo)
+        })
+      }
+    }
+    log.info('窗口已还原', { sessionId, hwnd: binding.targetHwnd, kind: binding.kind })
+  }
+
+  dispose(): void {
+    this.stopHealthCheck()
+    for (const binding of this.bindings.values()) {
+      if (binding.kind === 'overlay') {
+        void bridge.overlayDetach(binding.targetHwnd).then((ok) => {
+          if (!ok && binding.original) {
+            void bridge.overlayRestore({
+              targetHwnd: binding.targetHwnd,
+              ...flattenOverlay(binding.original as OverlayStateInfo)
+            })
+          }
+        })
+      } else {
+        void bridge.detachWindow(binding.targetHwnd).then((ok) => {
+          if (!ok && binding.original) {
+            void bridge.restoreEmbed({
+              targetHwnd: binding.targetHwnd,
+              ...flatten(binding.original as EmbedStateInfo)
+            })
+          }
+        })
+      }
+    }
+    this.bindings.clear()
+    this.requested.clear()
+    this.window = null
+    this.parentHwnd = 0
+  }
+
+  /** 主窗口最小化 / 还原：只影响实际显示，不改渲染层的 active 期望 */
+  private async setAllVisible(visible: boolean): Promise<void> {
+    for (const binding of this.bindings.values()) {
+      const next = visible && binding.active
+      if (next === binding.visible) continue
+      binding.visible = next
+      await this.setBindingVisible(binding, next)
+    }
+    if (visible && this.window?.isFocused()) await this.raiseOverlays(true)
+  }
+
+  private async reapplyOverlays(): Promise<void> {
+    for (const binding of this.bindings.values()) {
+      if (binding.kind !== 'overlay' || !binding.active) continue
+      await bridge.overlaySetBounds({ targetHwnd: binding.targetHwnd, ...binding.rect })
+    }
+  }
+
+  private async raiseOverlays(topmost: boolean): Promise<void> {
+    for (const binding of this.bindings.values()) {
+      if (binding.kind !== 'overlay' || !binding.active) continue
+      await bridge.overlayRaise(binding.targetHwnd, topmost)
+    }
+  }
+
+  /** 焦点离开主窗口：如果前台是浮层目标本身，保持置顶；否则取消 */
+  private async handleBlur(): Promise<void> {
+    const overlays = [...this.bindings.values()].filter(
+      (binding) => binding.kind === 'overlay' && binding.active
+    )
+    if (overlays.length === 0) return
+    const foreground = await bridge.foregroundWindow()
+    const focusedTarget =
+      foreground !== null && overlays.some((binding) => binding.targetHwnd === foreground)
+    if (!focusedTarget) await this.raiseOverlays(false)
+  }
+
+  /* --------------------------- 自愈：崩溃 / 重建窗口 -------------------------- */
+
+  private startHealthCheck(): void {
+    if (this.healthTimer) return
+    if (this.bridgePid === null) {
+      void bridge.bridgePid().then((pid) => {
+        if (pid !== null && this.bridgePid === null) this.bridgePid = pid
+      })
+    }
+    this.healthTimer = setInterval(() => void this.healthCheck(), HEALTH_INTERVAL)
+    this.healthTimer.unref?.()
+  }
+
+  private stopHealthCheck(): void {
+    if (this.healthTimer) clearInterval(this.healthTimer)
+    this.healthTimer = null
+  }
+
+  private stopHealthCheckIfIdle(): void {
+    if (this.bindings.size === 0) this.stopHealthCheck()
+  }
+
+  private async healthCheck(): Promise<void> {
+    if (this.bindings.size === 0) {
+      this.stopHealthCheck()
+      return
+    }
+    const pid = await bridge.bridgePid()
+    if (pid === null) return
+    if (this.bridgePid !== null && this.bridgePid !== pid) {
+      log.warn('bridge 已重启，尝试还原并重新嵌入', { before: this.bridgePid, after: pid })
+      this.bridgePid = pid
+      await this.recoverAfterRestart()
+      return
+    }
+    this.bridgePid = pid
+
+    for (const binding of [...this.bindings.values()]) {
+      const alive = await bridge.windowExists(binding.targetHwnd)
+      if (alive === false) {
+        await this.recoverWindow(binding)
+        continue
+      }
+      // 子窗口嵌入才需要校验 parent；浮层嵌入检查 owner
+      if (binding.kind === 'overlay') {
+        const info = await bridge.windowInfo(binding.targetHwnd)
+        if (info?.exists && (info.parent ?? 0) !== this.parentHwnd) {
+          this.bindings.delete(binding.sessionId)
+          this.stopHealthCheckIfIdle()
+          log.warn('目标应用已解除浮层嵌入', {
+            sessionId: binding.sessionId,
+            hwnd: binding.targetHwnd,
+            owner: info.parent,
+            expected: this.parentHwnd
+          })
+          broadcastEmbedLost(binding.sessionId, 'overlay-owner-restored')
+        }
+        continue
+      }
+      const parent = await bridge.windowParent(binding.targetHwnd)
+      if (parent && parent.exists && parent.parent !== this.parentHwnd) {
+        this.bindings.delete(binding.sessionId)
+        this.stopHealthCheckIfIdle()
+        log.warn('目标应用已解除子窗口嵌入', {
+          sessionId: binding.sessionId,
+          hwnd: binding.targetHwnd,
+          parent: parent.parent,
+          expected: this.parentHwnd
+        })
+        broadcastEmbedLost(binding.sessionId, 'target-restored-parent')
+      }
+    }
+
+    // 浮层层级：主窗口聚焦或浮层自己聚焦时置顶，其它应用在前台时取消
+    const overlays = [...this.bindings.values()].filter(
+      (binding) => binding.kind === 'overlay' && binding.active
+    )
+    if (overlays.length > 0) {
+      const foreground = await bridge.foregroundWindow()
+      const keepTopmost =
+        this.window?.isFocused() === true ||
+        (foreground !== null && overlays.some((binding) => binding.targetHwnd === foreground))
+      await this.raiseOverlays(keepTopmost)
+    }
+  }
+
+  /** bridge 崩溃后：先用保存的原始状态还原，再重新嵌入 */
+  private async recoverAfterRestart(): Promise<void> {
+    for (const binding of [...this.bindings.values()]) {
+      const next = await this.reattach(binding)
+      if (next) {
+        this.bindings.set(binding.sessionId, next)
+        log.info('bridge 重启后已重新嵌入', {
+          sessionId: binding.sessionId,
+          hwnd: binding.targetHwnd,
+          kind: next.kind
+        })
+      } else {
+        log.warn('bridge 重启后重新嵌入失败', {
+          sessionId: binding.sessionId,
+          hwnd: binding.targetHwnd
+        })
+        this.bindings.delete(binding.sessionId)
+      }
+    }
+    this.stopHealthCheckIfIdle()
+  }
+
+  /** 应用重建顶层窗口：按进程重新找窗口并嵌入 */
+  private async recoverWindow(binding: EmbedBinding): Promise<void> {
+    this.bindings.delete(binding.sessionId)
+    if (!binding.pid) {
+      this.stopHealthCheckIfIdle()
+      return
+    }
+    const found = await bridge.windowFind(binding.pid)
+    const window = found?.window as { hwnd?: number } | undefined
+    if (!window || typeof window.hwnd !== 'number') {
+      log.warn('嵌入目标窗口已消失且未找到新窗口', {
+        sessionId: binding.sessionId,
+        pid: binding.pid
+      })
+      this.stopHealthCheckIfIdle()
+      return
+    }
+    const next = await this.attachBinding(
+      binding.sessionId,
+      binding.pid,
+      window.hwnd,
+      binding.rect,
+      binding.active
+    )
+    if (!next) {
+      this.stopHealthCheckIfIdle()
+      return
+    }
+    this.bindings.set(binding.sessionId, next)
+    if (!next.active) await this.setBindingVisible(next, false)
+    updateSession(binding.sessionId, { hwnd: window.hwnd })
+    log.info('目标窗口重建后已重新嵌入', {
+      sessionId: binding.sessionId,
+      hwnd: window.hwnd,
+      kind: next.kind
+    })
+  }
+
+  /** 用保存的原始状态还原后重新 attach（bridge 重启场景） */
+  private async reattach(binding: EmbedBinding): Promise<EmbedBinding | null> {
+    if (binding.kind === 'overlay' && binding.original) {
+      await bridge.overlayRestore({
+        targetHwnd: binding.targetHwnd,
+        ...flattenOverlay(binding.original as OverlayStateInfo)
+      })
+    } else if (binding.original) {
+      await bridge.restoreEmbed({
+        targetHwnd: binding.targetHwnd,
+        ...flatten(binding.original as EmbedStateInfo)
+      })
+    }
+    return this.attachBinding(
+      binding.sessionId,
+      binding.pid,
+      binding.targetHwnd,
+      binding.rect,
+      binding.active
+    )
+  }
+
+  private async getClientSize(
+    input: ThumbRectInput
+  ): Promise<{ width: number; height: number }> {
+    if (this.clientSize) return this.clientSize
+    const size = await bridge.windowClientSize(this.parentHwnd)
+    if (size && size.width > 0 && size.height > 0) {
+      this.clientSize = size
+      return size
+    }
+    return { width: input.viewportWidth, height: input.viewportHeight }
+  }
+
+  private toPhysical(
+    input: ThumbRectInput,
+    client: { width: number; height: number }
+  ): Rect {
+    const scaleX = client.width / input.viewportWidth
+    const scaleY = client.height / input.viewportHeight
+    return {
+      x: Math.round(input.x * scaleX),
+      y: Math.round(input.y * scaleY),
+      width: Math.max(1, Math.round(input.width * scaleX)),
+      height: Math.max(1, Math.round(input.height * scaleY))
+    }
+  }
+}
+
+function nativeHandleOf(window: BrowserWindow): number {
+  try {
+    return Number(window.getNativeWindowHandle().readBigUInt64LE(0))
+  } catch {
+    return 0
+  }
+}
+
+function broadcastEmbedLost(sessionId: string, reason: string): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(IPC.evtEmbedLost, { sessionId, reason })
+  }
+}
+
+/** 非致命提示（例如浮层回退），不改变嵌入状态 */
+function broadcastEmbedHint(sessionId: string, reason: string): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(IPC.evtEmbedHint, { sessionId, reason })
+  }
+}
+
+function flatten(state: EmbedStateInfo): {
+  originalParent: number
+  style: number
+  exstyle: number
+  left: number
+  top: number
+  right: number
+  bottom: number
+} {
+  return {
+    originalParent: state.originalParent,
+    style: state.style,
+    exstyle: state.exstyle,
+    left: state.rect.left,
+    top: state.rect.top,
+    right: state.rect.right,
+    bottom: state.rect.bottom
+  }
+}
+
+function flattenOverlay(state: OverlayStateInfo): {
+  originalOwner: number
+  style: number
+  exstyle: number
+  left: number
+  top: number
+  right: number
+  bottom: number
+} {
+  return {
+    originalOwner: state.originalOwner,
+    style: state.style,
+    exstyle: state.exstyle,
+    left: state.rect.left,
+    top: state.rect.top,
+    right: state.rect.right,
+    bottom: state.rect.bottom
+  }
+}
+
+export const embedManager = new EmbedManager()

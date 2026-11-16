@@ -1,0 +1,33 @@
+{
+  "id": "dsh",
+  "name": "deepseekHarness",
+  "kind": "gui",
+  "control": "window",
+  "description": "桌面应用。会话目录与 pi 同源约定（~/.dsh/sessions），normalizer 可复用",
+  "executables": [],
+  "versionArgs": [],
+  "spawn": { "args": [], "env": {} },
+  "capabilities": ["window", "history-jsonl-zstd"],
+  "discover": [
+    {
+      "globs": [
+        "%USERPROFILE%/.dsh/sessions/**/session*.zstd",
+        "%USERPROFILE%/.dsh/sessions/**/*.jsonl"
+      ],
+      "parser": "dsh"
+    }
+  ],
+  "home": ["%USERPROFILE%/.dsh"],
+  "installHints": {
+    "appDataDirs": ["%APPDATA%/@deepseek-ai"],
+    "registryNames": ["deepseek", "dsh"],
+    "appPaths": [
+      "%LOCALAPPDATA%/Programs/DeepSeek Harness/DeepSeek Harness.exe",
+      "C:/Program Files/DeepSeek Harness/DeepSeek Harness.exe"
+    ]
+  },
+  "window": {
+    "titlePatterns": ["deepseek", "dsh"],
+    "processNames": ["dsh", "deepseek"]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "opencode",
+  "name": "OpenCode",
+  "kind": "cli",
+  "control": "pty",
+  "description": "OpenCode CLI，具备 SDK/server，M2 优先走 SDK 拿结构化事件",
+  "executables": ["opencode"],
+  "versionArgs": ["--version"],
+  "spawn": { "args": [], "env": {} },
+  "capabilities": ["pty", "sdk", "history-sqlite"],
+  "discover": [
+    {
+      "globs": ["%USERPROFILE%/.local/share/opencode/opencode.db"],
+      "parser": "opencode"
+    }
+  ],
+  "home": ["%USERPROFILE%/.local/share/opencode"],
+  "installHints": {
+    "appDataDirs": ["%APPDATA%/npm"],
+    "registryNames": [],
+    "appPaths": ["%APPDATA%/npm/opencode.cmd"]
+  }
+}

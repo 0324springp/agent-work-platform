@@ -1,0 +1,102 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC, type ActivityEvent, type AwpApi, type SessionsChangedEvent } from '@awp/core'
+
+const invoke = <T>(channel: string, payload?: unknown): Promise<T> => ipcRenderer.invoke(channel, payload)
+
+function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
+  const listener = (_event: Electron.IpcRendererEvent, payload: T): void => callback(payload)
+  ipcRenderer.on(channel, listener)
+  return () => {
+    ipcRenderer.removeListener(channel, listener)
+  }
+}
+
+const api: AwpApi = {
+  app: {
+    ping: () => invoke<string>(IPC.appPing),
+    info: () => invoke(IPC.appInfo)
+  },
+  agents: {
+    list: () => invoke(IPC.agentsList),
+    refresh: () => invoke(IPC.agentsRefresh)
+  },
+  workspaces: {
+    list: () => invoke(IPC.workspacesList),
+    create: (input) => invoke(IPC.workspacesCreate, input),
+    pick: () => invoke(IPC.workspacesPick),
+    remove: (id) => invoke(IPC.workspacesRemove, { id }),
+    reveal: (id) => invoke(IPC.workspacesReveal, { id })
+  },
+  sessions: {
+    list: () => invoke(IPC.sessionsList),
+    get: (sessionId) => invoke(IPC.sessionsGet, { sessionId }),
+    create: (input) => invoke(IPC.sessionsCreate, input),
+    start: (input) => invoke(IPC.sessionsStart, input),
+    stop: (sessionId) => invoke(IPC.sessionsStop, { sessionId }),
+    restart: (input) => invoke(IPC.sessionsRestart, input),
+    relaunch: (sessionId) => invoke(IPC.sessionsRelaunch, { sessionId }),
+    remove: (sessionId) => invoke(IPC.sessionsRemove, { sessionId }),
+    rename: (sessionId, title) => invoke(IPC.sessionsRename, { sessionId, title }),
+    focusWindow: (sessionId) => invoke(IPC.sessionsFocusWindow, { sessionId }),
+    thumbBind: (input) => invoke(IPC.sessionsThumbBind, input),
+    thumbUpdate: (input) => invoke(IPC.sessionsThumbUpdate, input),
+    thumbUnbind: (sessionId) => invoke(IPC.sessionsThumbUnbind, { sessionId }),
+    embedStart: (input) => invoke(IPC.sessionsEmbedStart, input),
+    embedUpdate: (input) => invoke(IPC.sessionsEmbedUpdate, input),
+    embedDetach: (sessionId) => invoke(IPC.sessionsEmbedDetach, { sessionId }),
+    embedVisible: (sessionId, visible) => invoke(IPC.sessionsEmbedVisible, { sessionId, visible }),
+    scrollback: (sessionId) => invoke(IPC.sessionsScrollback, { sessionId }),
+    saveTranscript: (input) => invoke(IPC.sessionsSaveTranscript, input)
+  },
+  pty: {
+    write: (input) => invoke(IPC.ptyWrite, input),
+    resize: (input) => invoke(IPC.ptyResize, input)
+  },
+  archive: {
+    import: (agentId) => invoke(IPC.archiveImport, { agentId }),
+    status: () => invoke(IPC.archiveStatus),
+    sessions: () => invoke(IPC.archiveSessions),
+    events: (sessionId, offset = 0, limit = 2000) =>
+      invoke(IPC.archiveEvents, { sessionId, offset, limit }),
+    search: (input) => invoke(IPC.archiveSearch, input),
+    stats: () => invoke(IPC.archiveStats),
+    remove: (sessionId) => invoke(IPC.archiveRemove, { sessionId })
+  },
+  settings: {
+    getTerminal: () => invoke(IPC.settingsGetTerminal),
+    setTerminal: (prefs) => invoke(IPC.settingsSetTerminal, prefs)
+  },
+  activity: {
+    list: () => invoke(IPC.activityList),
+    clear: () => invoke(IPC.activityClear)
+  },
+  changes: {
+    list: () => invoke(IPC.changesList),
+    get: (changeSetId) => invoke(IPC.changesGet, { changeSetId }),
+    refresh: (input) => invoke(IPC.changesRefresh, input),
+    acceptFile: (fileId) => invoke(IPC.changesAcceptFile, { fileId }),
+    revertFile: (fileId) => invoke(IPC.changesRevertFile, { fileId }),
+    acceptHunk: (fileId, hunkIndex) => invoke(IPC.changesAcceptHunk, { fileId, hunkIndex }),
+    revertHunk: (fileId, hunkIndex) => invoke(IPC.changesRevertHunk, { fileId, hunkIndex })
+  },
+  git: {
+    status: (cwd) => invoke(IPC.gitStatus, { cwd }),
+    diff: (cwd, path) => invoke(IPC.gitDiff, { cwd, path }),
+    commit: (cwd, message) => invoke(IPC.gitCommit, { cwd, message }),
+    revertFile: (cwd, path) => invoke(IPC.gitRevertFile, { cwd, path })
+  },
+  onPtyData: (callback) => subscribe(IPC.evtPtyData, callback),
+  onPtyExit: (callback) => subscribe(IPC.evtPtyExit, callback),
+  onSessionsChanged: (callback) =>
+    subscribe<SessionsChangedEvent>(IPC.evtSessionsChanged, (payload) => callback(payload ?? {})),
+  onActivityNew: (callback) => subscribe<ActivityEvent>(IPC.evtActivityNew, callback),
+  onChangesChanged: (callback) => subscribe(IPC.evtChangesChanged, () => callback()),
+  onEmbedLost: (callback) =>
+    subscribe<{ sessionId: string; reason: string }>(IPC.evtEmbedLost, callback),
+  onEmbedHint: (callback) =>
+    subscribe<{ sessionId: string; reason: string }>(IPC.evtEmbedHint, callback),
+  onArchiveChanged: (callback) => subscribe(IPC.evtArchiveChanged, () => callback()),
+  onArchiveProgress: (callback) => subscribe(IPC.evtArchiveProgress, callback)
+}
+
+contextBridge.exposeInMainWorld('awp', api)

@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  better-sqlite3: true
+  electron: true
+  electron-winstaller: true
+  esbuild: true
+  node-pty: true
+
+onlyBuiltDependencies:
+  - electron
+  - node-pty
+  - better-sqlite3
+  - esbuild

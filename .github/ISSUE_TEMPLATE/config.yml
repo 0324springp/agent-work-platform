@@ -1,0 +1,4 @@
+# 统一走模板，避免环境信息不全导致来回追问
+blank_issues_enabled: false
+
+# 安全 / 隐私问题不通过公开 Issue 收集，见仓库根目录 SECURITY.md。

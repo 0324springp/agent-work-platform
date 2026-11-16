@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 版本取自根 package.json 的 packageManager 字段（pnpm 11.24.0）
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # 桌面端构建不依赖 Rust bridge 二进制，可独立跑通。
+      # pnpm build:bridge 用的是 cargo build --offline（依赖本机 crate 缓存），
+      # 暂不纳入 CI；要做可验证发布构建时再单独处理，详见 CONTRIBUTING.md。
+      - name: Build desktop
+        run: pnpm build

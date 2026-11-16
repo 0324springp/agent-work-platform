@@ -1,0 +1,149 @@
+import { app, BrowserWindow, shell } from 'electron'
+import { join } from 'node:path'
+import { closeDb, openDb } from './db'
+import { reconcileRunningSessions, listSessions } from './db/repositories'
+import { registerIpc } from './ipc'
+import { createLogger } from './logger'
+import { ptyManager } from './pty/manager'
+import { windowSessionManager } from './window/manager'
+import { thumbnailManager } from './window/thumbnail'
+import { embedManager } from './window/embed'
+import { startArchiveService, stopArchiveService } from './archive/importer'
+import { bridge } from './bridge/client'
+import { startMaintenance } from './maintenance'
+import { getInstallIndex, startInstallDiscovery } from './agents/install-paths'
+import { invalidateAgentCache } from './agents/detect'
+import { stopAllFileActivity, startFileActivity } from './file-activity'
+import { importWorkBuddyChanges } from './changes/workbuddy'
+import { notifyChangesChanged } from './changes/service'
+
+const log = createLogger('main')
+
+// 必须在任何 app.getPath('userData') 调用之前设置，决定数据目录名
+app.setName('AgentWorkPlatform')
+
+// 工作台自身也走 DirectComposition（WS_EX_NOREDIRECTIONBITMAP）。DComp 表面总是合成在
+// 普通子窗口 / owned 窗口之上，会把嵌入进来的 GUI Agent 窗口盖住（表现为预览区黑屏）。
+// 关闭 DComp 后主窗口重新拥有重定向表面，SetParent 子窗口才能正常显示。
+app.commandLine.appendSwitch('disable-direct-composition')
+
+let mainWindow: BrowserWindow | null = null
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 960,
+    minHeight: 600,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#0b0e14',
+    title: 'AgentWorkPlatform',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false
+    }
+  })
+
+  thumbnailManager.attach(mainWindow)
+  embedManager.attach(mainWindow)
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) {
+    void mainWindow.loadURL(devUrl)
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+  })
+
+  app.whenReady().then(async () => {
+    openDb()
+    // 先取出仍标记 running 的会话，再统一收敛；GUI 会话随后按 pid/hwnd 尝试接管
+    const previouslyRunning = listSessions().filter((session) => session.status === 'running')
+    const reconciled = reconcileRunningSessions()
+    if (reconciled > 0) log.info('收敛遗留运行态会话', { count: reconciled })
+    let adopted = 0
+    for (const session of previouslyRunning) {
+      if (session.mode !== 'window') continue
+      try {
+        if (await windowSessionManager.adopt(session)) {
+          adopted += 1
+          startFileActivity(session)
+        }
+      } catch (error) {
+        log.debug('接管 GUI 会话失败', { sessionId: session.id, error: String(error) })
+      }
+    }
+    if (adopted > 0) log.info('接管遗留 GUI 会话', { count: adopted })
+    // 首次启动没有安装索引时先扫描，保证 GUI Agent 的 exe 路径可用；
+    // 有缓存则立即开窗，后台刷新（设置页「刷新」会强制重扫）。
+    if (!getInstallIndex()) {
+      await startInstallDiscovery()
+    } else {
+      void startInstallDiscovery().then(() => invalidateAgentCache())
+    }
+    registerIpc()
+    createWindow()
+    log.info('应用启动', { version: app.getVersion() })
+    startMaintenance()
+    // 后台归档：不阻塞窗口显示
+    void startArchiveService()
+    // WorkBuddy 历史改动 → 只读 ChangeSet（无回滚）
+    void importWorkBuddyChanges()
+      .then((count) => {
+        if (count > 0) notifyChangesChanged()
+      })
+      .catch((error) => log.debug('WorkBuddy 改动导入失败', { error: String(error) }))
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    ptyManager.killAll()
+    windowSessionManager.killAll()
+    thumbnailManager.dispose()
+    embedManager.dispose()
+    stopAllFileActivity()
+    bridge.shutdown()
+    stopArchiveService()
+    closeDb()
+    if (process.platform !== 'darwin') app.quit()
+  })
+
+  app.on('before-quit', () => {
+    ptyManager.killAll()
+    windowSessionManager.killAll()
+    thumbnailManager.dispose()
+    embedManager.dispose()
+    stopAllFileActivity()
+    bridge.shutdown()
+    stopArchiveService()
+    closeDb()
+    log.info('应用退出')
+  })
+}

@@ -1,0 +1,30 @@
+{
+  "id": "workbuddy",
+  "name": "WorkBuddy",
+  "kind": "gui",
+  "control": "window",
+  "description": "腾讯系桌面应用。改动快照/产物索引在 ~/.workbuddy，支持 L2 只读缩略图",
+  "executables": [],
+  "versionArgs": [],
+  "spawn": { "args": [], "env": {} },
+  "capabilities": ["window", "history-dir", "changeset"],
+  "discover": [
+    {
+      "globs": ["%USERPROFILE%/.workbuddy/projects/**/*.jsonl"],
+      "parser": "workbuddy"
+    }
+  ],
+  "home": ["%USERPROFILE%/.workbuddy"],
+  "installHints": {
+    "appDataDirs": ["%APPDATA%/WorkBuddy"],
+    "registryNames": ["WorkBuddy"],
+    "appPaths": [
+      "%LOCALAPPDATA%/Programs/WorkBuddy/WorkBuddy.exe",
+      "C:/Program Files/WorkBuddy/WorkBuddy.exe"
+    ]
+  },
+  "window": {
+    "titlePatterns": ["WorkBuddy"],
+    "processNames": ["WorkBuddy", "workbuddy"]
+  }
+}

@@ -1,0 +1,119 @@
+# AgentWorkPlatform
+
+把本机所有编程 Agent 收进一个工作台：**统一会话管理、统一历史归档、统一 Diff 审阅**。
+
+支持两类 Agent：
+
+- **CLI Agent**（pi / Codex / OpenCode）→ 内嵌终端 + 结构化 Transcript
+- **GUI Agent**（WorkBuddy / Qoder / deepseekHarness / ZCode）→ 进程监护 + 窗口缩略图 / 实验嵌入 + 历史归档
+
+整个应用是**纯本地**的 Windows 桌面程序——没有服务端、没有账号、没有遥测，会话归档、全文检索、Diff 审阅都在你自己机器上完成，数据目录固定在 `%APPDATA%/AgentWorkPlatform/data`。各 Agent 自身的联网行为由它们自己负责，工作台不代理、不上传（详见 [隐私说明](PRIVACY.md)）。
+
+## 特性
+
+- **统一会话**：CLI Agent 走内嵌终端，GUI Agent 由 Rust 原生助手监护进程与窗口，状态集中可见
+- **统一归档**：7 类 Agent 的历史会话解析成统一事件，SQLite FTS5 全文检索，原始字节流可回放
+- **统一审阅**：用 Git 隐藏 ref 记录基线，按文件 / hunk 接受或回滚改动，审阅队列串起多轮会话
+- **本地优先**：无后端、无账号、无遥测，归档数据不离开本机
+
+> 目前是 0.1.0 的早期版本，M3 窗口嵌入与 M4 Diff 审阅仍在收尾，见下方状态表。
+
+## 状态
+
+| 里程碑 | 内容 | 状态 |
+|---|---|---|
+| M0 | 骨架、IPC、SQLite、日志 | ✅ 完成 |
+| M1 | CLI Agent 接入、内嵌终端、回放 | ✅ 完成（Job Object 由 M3 bridge 接替） |
+| M2 | 历史归档、嗅探器、全文搜索 | ✅ 完成（7 类 Agent 已导入，含 OpenCode / ZCode SQLite；DB v8 索引优化） |
+| M3 | GUI 监护、DWM 缩略图、窗口嵌入 | 🟡 L1/L2 完成 + L3 实验（嵌入与键盘已可用，验收中） |
+| M4 | 统一 Diff 审阅 | 🟡 核心完成（Git / 本轮文件双标签、hunk 接受回滚、审阅队列） |
+| M5 | 并行编排 | ⬜ 待开始 |
+| M6 | 打磨扩展 | ⬜ 待开始 |
+
+当前数据库 `user_version = 8`。
+
+## 文档
+
+- [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [隐私说明](PRIVACY.md)
+- [设计方案](docs/PLAN.md) — 定位、决策、架构、数据模型
+- [路线图](docs/ROADMAP.md) — 里程碑与验收标准
+- Agent 适配笔记：[pi](docs/adapters/pi.md) · [Codex](docs/adapters/codex.md) ·
+  [OpenCode](docs/adapters/opencode.md) · [WorkBuddy](docs/adapters/workbuddy.md) ·
+  [Qoder](docs/adapters/qoder.md) · [dsh](docs/adapters/dsh.md) ·
+  [ZCode](docs/adapters/zcode.md)
+- 待办与问题跟踪走 GitHub Issues / Projects（维护者内部清单不随仓库发布）
+
+## 快速开始
+
+从仓库的 Releases 页面下载 `AgentWorkPlatform Setup <version>.exe`（Windows 10 1809+ / x64）直接安装。
+安装包当前未做代码签名，首次运行请先核对 SHA-256，再按下面「安装提示」放行。
+
+想自己编译，继续看「开发」。
+
+## 开发
+
+```bash
+pnpm install
+pnpm dev           # 启动桌面应用（开发模式）
+pnpm build         # 构建桌面端
+pnpm build:bridge  # 构建 Rust 原生助手（M3）
+pnpm typecheck     # 类型检查
+pnpm dist          # 构建 bridge + 桌面端 + NSIS 安装包（输出到 release/）
+```
+
+安装包构建走 electron-builder。国内网络可选用镜像（海外环境跳过）：
+
+```powershell
+$env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
+$env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/"
+pnpm dist
+```
+
+产物：`release/AgentWorkPlatform Setup <version>.exe`（应用图标见 `apps/desktop/build/`）。
+
+### 安装提示（0.1.0 未签名）
+
+本项目在 GitHub 公开发布，Windows 安装包目前未做代码签名（签名方案评估中）。双击时 Windows 会提示「未知发布者」，SmartScreen
+也可能弹「Windows 已保护你的电脑」。点「更多信息 → 仍要运行」即可继续，这是未签名的正常提示，
+不是文件损坏；若机器开了 Smart App Control 或企业策略，可能直接被拦且没有绕过按钮。
+
+**请先核对 SHA-256 再运行**：每个 Release 都会附带校验值，下载后对照即可。Windows 自带命令：
+
+```powershell
+Get-FileHash '.\AgentWorkPlatform Setup 0.1.0.exe' -Algorithm SHA256
+```
+
+快捷键：`Ctrl+K` 快速派发会话（可选 prompt 自动发送）；`Ctrl + = / - / 0` 调整终端字号；
+`Ctrl + 滚轮` 缩放。历史归档入口在左栏底部。
+
+要求：Windows 10 1809+（ConPTY）、Node.js 22+（与根 `package.json` 的 `engines` 一致）、pnpm 11+；
+M3 原生助手需要 Rust 1.100+ 与 VS2019 C++ 工具链（`pnpm build:bridge`）。
+
+## 目录
+
+```
+apps/desktop        Electron 主进程 / preload / React 渲染层
+packages/core       领域模型与存储
+packages/registry   Agent 声明式注册表
+packages/adapters   Agent 适配器实现
+packages/parsers    会话文件 → 统一事件
+packages/ui         共享 UI 组件
+native/agent-bridge 原生助手（M3）
+docs                设计文档
+scripts             构建 / 产物自检 / 签名脚本
+```
+
+## 隐私
+
+工作台本身不发起网络请求、不带遥测、不需要登录。会话记录、滚动缓冲区、日志和数据库都只写在本机的
+`%APPDATA%/AgentWorkPlatform/data`。归档时会读取各 Agent 在本机留下的会话文件，但不会把它们发送出去。
+完整说明见 [隐私说明](PRIVACY.md)。
+
+## 贡献
+
+欢迎提 Issue 和 PR。动手前先看 [贡献指南](CONTRIBUTING.md)：环境怎么搭、提交信息怎么写、哪些模块是
+「改动前必须跑回归」的红线。发现安全或隐私问题请走 [安全政策](SECURITY.md) 私下报告，**不要开公开 Issue**。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 0324springp

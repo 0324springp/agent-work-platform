@@ -1,0 +1,102 @@
+import { cn } from '@awp/ui'
+import { useApp } from '../store'
+
+const KIND_LABEL: Record<string, string> = {
+  cli: 'CLI',
+  gui: '桌面应用',
+  extension: 'IDE 插件'
+}
+
+const CONTROL_LABEL: Record<string, string> = {
+  pty: '内嵌终端',
+  window: '窗口托管',
+  readonly: '只读归档'
+}
+
+export function AgentDoctor({ onClose }: { onClose: () => void }) {
+  const { agents, refreshAgents } = useApp()
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[82vh] w-[760px] flex-col overflow-hidden rounded-xl border border-[#243044] bg-[#0d1219] shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-[#1b2230] px-4 py-3">
+          <div>
+            <div className="text-[13px] font-medium text-slate-200">Agent 体检</div>
+            <div className="text-[11px] text-slate-500">
+              探测本机已安装的 Agent 及其可用能力
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void refreshAgents()}
+              className="rounded-md bg-[#1b2536] px-3 py-1.5 text-[12px] text-slate-200 hover:bg-[#243149]"
+            >
+              重新探测
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md px-2 py-1.5 text-[13px] text-slate-500 hover:bg-[#1b2230] hover:text-slate-200"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3">
+          <table className="w-full border-collapse text-left text-[12px]">
+            <thead>
+              <tr className="text-[10.5px] uppercase tracking-wide text-slate-600">
+                <th className="px-2 py-1.5 font-normal">Agent</th>
+                <th className="px-2 py-1.5 font-normal">形态</th>
+                <th className="px-2 py-1.5 font-normal">接入方式</th>
+                <th className="px-2 py-1.5 font-normal">状态</th>
+                <th className="px-2 py-1.5 font-normal">路径 / 版本</th>
+              </tr>
+            </thead>
+            <tbody>
+              {agents.map((agent) => (
+                <tr key={agent.id} className="border-t border-[#161c26]">
+                  <td className="px-2 py-2 text-slate-200">{agent.name}</td>
+                  <td className="px-2 py-2 text-slate-400">{KIND_LABEL[agent.kind]}</td>
+                  <td className="px-2 py-2 text-slate-400">{CONTROL_LABEL[agent.control]}</td>
+                  <td className="px-2 py-2">
+                    <span
+                      className={cn(
+                        'rounded px-1.5 py-0.5 text-[10.5px]',
+                        agent.available
+                          ? 'bg-[#16301f] text-emerald-300'
+                          : 'bg-[#241b1b] text-slate-500'
+                      )}
+                    >
+                      {agent.available ? '可用' : '未安装'}
+                    </span>
+                  </td>
+                  <td className="max-w-[260px] px-2 py-2">
+                    <div className="truncate font-mono text-[10.5px] text-slate-500" title={agent.resolvedPath ?? ''}>
+                      {agent.resolvedPath ?? '—'}
+                    </div>
+                    <div className="truncate text-[10.5px] text-slate-600">
+                      {agent.resolvedVersion ?? agent.note ?? ''}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="border-t border-[#1b2230] px-4 py-2 text-[11px] text-slate-600">
+          GUI 应用（WorkBuddy / Qoder / deepseekHarness）将在 M3 通过窗口托管接入；当前仅 CLI Agent 可内嵌终端。
+        </div>
+      </div>
+    </div>
+  )
+}

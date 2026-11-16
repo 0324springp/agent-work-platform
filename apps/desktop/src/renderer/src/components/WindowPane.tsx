@@ -1,0 +1,441 @@
+import { useEffect, useRef, useState } from 'react'
+import type { SessionRecord } from '@awp/core'
+import { cn } from '@awp/ui'
+import { findAgent, findWorkspace, useApp } from '../store'
+import { STATUS_LABEL, StatusDot } from './StatusDot'
+
+type ThumbState = 'idle' | 'live' | 'unavailable'
+type PreviewMode = 'thumbnail' | 'embed'
+
+export function WindowPane({ session, visible }: { session: SessionRecord; visible: boolean }) {
+  const { agents, workspaces, stopSession, restartSession, relaunchSession, focusWindow } = useApp()
+  const agent = findAgent(agents, session.agentId)
+  const workspace = findWorkspace(workspaces, session.workspaceId)
+  const running = session.status === 'running'
+  const previewRef = useRef<HTMLDivElement>(null)
+  const [thumbState, setThumbState] = useState<ThumbState>('idle')
+  const [embedState, setEmbedState] = useState<ThumbState>('idle')
+  const [mode, setMode] = useState<PreviewMode>(() =>
+    session.agentId === 'qoder' ? 'embed' : 'thumbnail'
+  )
+  const [notice, setNotice] = useState<string | null>(null)
+  const [relaunchAvailable, setRelaunchAvailable] = useState(false)
+  const [embedRetry, setEmbedRetry] = useState(0)
+
+  useEffect(() => {
+    const off = window.awp.onEmbedLost((event) => {
+      if (event.sessionId !== session.id) return
+      setEmbedState('unavailable')
+      setNotice(
+        '目标应用自行解除了窗口嵌入（Qoder 0.5.7 已知行为）。可点「重新嵌入」再试，或切回缩略图。'
+      )
+    })
+    return off
+  }, [session.id])
+
+  // 浮层回退（目标应用仍以旧参数启动）：提示可以带新参数重启应用
+  useEffect(() => {
+    const off = window.awp.onEmbedHint((event) => {
+      if (event.sessionId !== session.id || event.reason !== 'overlay-dcomp') return
+      setRelaunchAvailable(true)
+      setNotice(
+        '当前接管的应用以旧参数运行，只能浮层嵌入，可能不稳定。可点「重启应用」让工作台带嵌入修复参数重新启动。'
+      )
+    })
+    return off
+  }, [session.id])
+
+  /** 手动触发一次重绘：Chromium 窗口嵌入后偶发首帧黑屏时使用 */
+  const refreshPreview = (): void => {
+    const element = previewRef.current
+    if (!element) return
+    const rect = element.getBoundingClientRect()
+    if (rect.width < 2 || rect.height < 2) return
+    const payload = {
+      sessionId: session.id,
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
+      dpr: window.devicePixelRatio,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight
+    }
+    if (mode === 'embed') {
+      void window.awp.sessions
+        .embedUpdate(payload)
+        .then((ok) => setEmbedState(ok ? 'live' : 'unavailable'))
+    } else {
+      void window.awp.sessions
+        .thumbUpdate(payload)
+        .then((ok) => setThumbState(ok ? 'live' : 'unavailable'))
+    }
+  }
+
+  useEffect(() => {
+    const element = previewRef.current
+    if (!element) return undefined
+
+    let disposed = false
+    let frame = 0
+
+    if (mode !== 'thumbnail' || !visible || !running || !session.hwnd) {
+      setThumbState('idle')
+      void window.awp.sessions.thumbUnbind(session.id)
+      return () => {
+        disposed = true
+      }
+    }
+
+    const send = (): void => {
+      if (disposed) return
+      frame = 0
+      const rect = element.getBoundingClientRect()
+      if (rect.width < 2 || rect.height < 2) return
+      void window.awp.sessions
+        .thumbUpdate({
+          sessionId: session.id,
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          height: rect.height,
+          dpr: window.devicePixelRatio,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight
+        })
+        .then((ok) => {
+          if (!disposed) setThumbState(ok ? 'live' : 'unavailable')
+        })
+        .catch(() => {
+          if (!disposed) setThumbState('unavailable')
+        })
+    }
+
+    const schedule = (): void => {
+      if (disposed || frame) return
+      frame = requestAnimationFrame(send)
+    }
+
+    const observer = new ResizeObserver(schedule)
+    observer.observe(element)
+    window.addEventListener('resize', schedule)
+    document.addEventListener('scroll', schedule, true)
+
+    let mql = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+    const onDprChange = (): void => {
+      schedule()
+      mql.removeEventListener('change', onDprChange)
+      mql = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+      mql.addEventListener('change', onDprChange)
+    }
+    mql.addEventListener('change', onDprChange)
+
+    schedule()
+
+    return () => {
+      disposed = true
+      if (frame) cancelAnimationFrame(frame)
+      observer.disconnect()
+      window.removeEventListener('resize', schedule)
+      document.removeEventListener('scroll', schedule, true)
+      mql.removeEventListener('change', onDprChange)
+      void window.awp.sessions.thumbUnbind(session.id)
+    }
+  }, [mode, session.id, session.hwnd, running, visible])
+
+  useEffect(() => {
+    const element = previewRef.current
+    if (!element) return undefined
+
+    let disposed = false
+    let frame = 0
+
+    if (mode !== 'embed' || !running || !session.hwnd) {
+      setEmbedState('idle')
+      void window.awp.sessions.embedDetach(session.id)
+      return () => {
+        disposed = true
+      }
+    }
+
+    // 切到其它会话：只隐藏窗口，保留嵌入关系（detach 会把窗口还原成独立顶层窗口）
+    if (!visible) {
+      setEmbedState('idle')
+      void window.awp.sessions.embedVisible(session.id, false)
+      return () => {
+        disposed = true
+      }
+    }
+
+    const send = (): void => {
+      if (disposed) return
+      frame = 0
+      const rect = element.getBoundingClientRect()
+      if (rect.width < 2 || rect.height < 2) return
+      void window.awp.sessions
+        .embedUpdate({
+          sessionId: session.id,
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          height: rect.height,
+          dpr: window.devicePixelRatio,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight
+        })
+        .then((ok) => {
+          if (disposed) return
+          if (ok) {
+            setEmbedState('live')
+          } else {
+            setEmbedState('unavailable')
+            setNotice('窗口嵌入失败，可点「重新嵌入」重试，或切回缩略图。')
+          }
+        })
+        .catch(() => {
+          if (disposed) return
+          setEmbedState('unavailable')
+          setNotice('窗口嵌入失败，可点「重新嵌入」重试，或切回缩略图。')
+        })
+    }
+
+    const schedule = (): void => {
+      if (disposed || frame) return
+      frame = requestAnimationFrame(send)
+    }
+
+    const observer = new ResizeObserver(schedule)
+    observer.observe(element)
+    window.addEventListener('resize', schedule)
+    document.addEventListener('scroll', schedule, true)
+    schedule()
+
+    return () => {
+      disposed = true
+      if (frame) cancelAnimationFrame(frame)
+      observer.disconnect()
+      window.removeEventListener('resize', schedule)
+      document.removeEventListener('scroll', schedule, true)
+      // 不在这里 detach：切换会话时由上面的 visible 分支隐藏窗口
+    }
+  }, [mode, session.id, session.hwnd, running, visible, embedRetry])
+
+  // 组件真正卸载（会话被移除）时才解除嵌入并还原目标窗口
+  useEffect(() => {
+    return () => {
+      void window.awp.sessions.embedDetach(session.id)
+    }
+  }, [session.id])
+
+  return (
+    <div
+      className="absolute inset-0 flex flex-col overflow-hidden bg-[#0b0e14] px-5 py-4"
+      style={{ display: visible ? 'flex' : 'none' }}
+    >
+      <div className="mx-auto flex h-full w-full max-w-[1100px] min-h-0 flex-col">
+        <div className="shrink-0 rounded-xl border border-[#243044] bg-[#0e131b] p-4">
+          <div className="flex items-center gap-2">
+            <span className="grid size-9 place-items-center rounded-lg bg-gradient-to-br from-[#8b5cf6] to-[#3b82f6] text-[14px] font-bold text-white">
+              {agent?.name.slice(0, 1).toUpperCase() ?? 'G'}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[14px] font-medium text-slate-200">
+                {agent?.name ?? session.agentId}
+              </div>
+              <div className="truncate text-[11px] text-slate-500">
+                {workspace?.path ?? session.cwd}
+              </div>
+            </div>
+            <span className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
+              <StatusDot status={session.status} />
+              {STATUS_LABEL[session.status]}
+            </span>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+            <span className="font-mono">PID {session.pid ?? '—'}</span>
+            <span className="font-mono">
+              HWND {session.hwnd ? `0x${session.hwnd.toString(16)}` : '—'}
+            </span>
+            <span className="min-w-0 truncate">{session.windowTitle ?? '等待窗口…'}</span>
+            <span className="ml-auto flex gap-2">
+              <button
+                type="button"
+                disabled={!running || !session.hwnd}
+                onClick={() => setMode(mode === 'embed' ? 'thumbnail' : 'embed')}
+                className={cn(
+                  'rounded-md px-2.5 py-1 transition-colors',
+                  mode === 'embed'
+                    ? 'bg-[#2a1d33] text-fuchsia-200 hover:bg-[#3a2846]'
+                    : running && session.hwnd
+                      ? 'bg-[#1b2536] text-slate-300 hover:bg-[#243149]'
+                      : 'cursor-not-allowed bg-[#1b2536] text-slate-600'
+                )}
+              >
+                {mode === 'embed' ? '缩略图模式' : '嵌入窗口'}
+              </button>
+              <button
+                type="button"
+                disabled={!running || !session.hwnd}
+                onClick={refreshPreview}
+                className={cn(
+                  'rounded-md px-2.5 py-1 transition-colors',
+                  running && session.hwnd
+                    ? 'bg-[#1b2536] text-slate-300 hover:bg-[#243149]'
+                    : 'cursor-not-allowed bg-[#1b2536] text-slate-600'
+                )}
+                title="重新触发一次窗口重绘（黑屏时使用）"
+              >
+                重绘
+              </button>
+              <button
+                type="button"
+                disabled={!running}
+                onClick={() => void focusWindow(session.id)}
+                className={cn(
+                  'rounded-md px-2.5 py-1 transition-colors',
+                  running
+                    ? 'bg-[#2a4a7f] text-slate-100 hover:bg-[#335a97]'
+                    : 'cursor-not-allowed bg-[#1b2536] text-slate-600'
+                )}
+              >
+                聚焦窗口
+              </button>
+              {running ? (
+                <button
+                  type="button"
+                  onClick={() => void stopSession(session.id)}
+                  className="rounded-md bg-[#3a1d24] px-2.5 py-1 text-rose-300 hover:bg-[#4a232c]"
+                >
+                  停止会话
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void restartSession(session.id, 100, 30)}
+                  className="rounded-md bg-[#16301f] px-2.5 py-1 text-emerald-300 hover:bg-[#1c3d28]"
+                >
+                  启动应用
+                </button>
+              )}
+            </span>
+          </div>
+          {notice && (
+            <div className="mt-2 flex items-center gap-2 rounded-md border border-[#5a2530] bg-[#2a1419] px-2.5 py-1.5 text-[11px] text-rose-200">
+              <span className="min-w-0 flex-1">{notice}</span>
+              {relaunchAvailable && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotice(null)
+                    setRelaunchAvailable(false)
+                    void relaunchSession(session.id)
+                  }}
+                  className="shrink-0 rounded bg-[#2a4a7f] px-1.5 py-0.5 text-slate-100 hover:bg-[#335a97]"
+                >
+                  重启应用
+                </button>
+              )}
+              {mode === 'embed' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotice(null)
+                    setEmbedRetry((value) => value + 1)
+                  }}
+                  className="shrink-0 rounded bg-[#3a1d24] px-1.5 py-0.5 text-rose-200 hover:bg-[#4a232c]"
+                >
+                  重新嵌入
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setNotice(null)
+                  setMode('thumbnail')
+                }}
+                className="shrink-0 rounded bg-[#1b2536] px-1.5 py-0.5 text-slate-300 hover:bg-[#243149]"
+              >
+                切回缩略图
+              </button>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="shrink-0 text-rose-400 hover:text-rose-200"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-3 flex shrink-0 items-center justify-between text-[10.5px] text-slate-600">
+          <span>
+            {mode === 'embed'
+              ? '窗口嵌入 · 可直接操作（实验）'
+              : '窗口预览 · 只读（DWM 缩略图）'}
+          </span>
+          <span
+            className={cn(
+              'rounded px-1.5 py-0.5',
+              (mode === 'embed' ? embedState : thumbState) === 'live'
+                ? 'bg-[#12291f] text-emerald-300'
+                : (mode === 'embed' ? embedState : thumbState) === 'unavailable'
+                  ? 'bg-[#3a1d24] text-rose-300'
+                  : 'bg-[#1b2536] text-slate-500'
+            )}
+          >
+            {mode === 'embed'
+              ? embedState === 'live'
+                ? 'EMBED'
+                : embedState === 'unavailable'
+                  ? '嵌入失败'
+                  : running
+                    ? '嵌入中…'
+                    : '未运行'
+              : thumbState === 'live'
+                ? 'LIVE'
+                : thumbState === 'unavailable'
+                  ? '预览不可用'
+                  : running
+                    ? '等待窗口…'
+                    : '未运行'}
+          </span>
+        </div>
+
+        <div
+          ref={previewRef}
+          className="relative mt-2 min-h-[160px] flex-1 overflow-hidden rounded-xl border border-[#243044] bg-[#070a10]"
+        >
+          {(!running || !session.hwnd) && (
+            <div className="grid h-full w-full place-items-center px-6 text-center">
+              <div>
+                <div className="text-[12.5px] text-slate-400">
+                  {running ? '等待 GUI 窗口出现…' : 'GUI 应用未运行'}
+                </div>
+                <div className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
+                  {running
+                    ? '应用启动后会自动发现主窗口并绑定缩略图'
+                    : '点击「启动应用」后开始监护'}
+                </div>
+              </div>
+            </div>
+          )}
+          {running &&
+            session.hwnd &&
+            (mode === 'embed' ? embedState !== 'live' : thumbState !== 'live') && (
+              <div className="grid h-full w-full place-items-center text-[11.5px] text-slate-600">
+                {mode === 'embed'
+                  ? embedState === 'unavailable'
+                    ? '嵌入失败，已回退缩略图'
+                    : '正在把 GUI 窗口嵌入项目…'
+                  : thumbState === 'unavailable'
+                    ? 'DWM 缩略图不可用'
+                    : '正在绑定窗口预览…'}
+              </div>
+            )}
+        </div>
+      </div>
+    </div>
+  )
+}

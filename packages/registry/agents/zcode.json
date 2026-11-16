@@ -1,0 +1,30 @@
+{
+  "id": "zcode",
+  "name": "ZCode",
+  "kind": "gui",
+  "control": "window",
+  "description": "ZCode 桌面应用（Electron）。GUI 会话，通过 agent-bridge 启动 / 接管窗口，支持缩略图与实验嵌入。",
+  "executables": ["ZCode"],
+  "versionArgs": [],
+  "spawn": { "args": [], "env": {} },
+  "capabilities": ["window", "embed", "history-sqlite"],
+  "discover": [
+    {
+      "globs": ["%USERPROFILE%/.zcode/cli/db/db.sqlite"],
+      "parser": "zcode"
+    }
+  ],
+  "home": ["%USERPROFILE%/.zcode", "%APPDATA%/ZCode"],
+  "installHints": {
+    "appDataDirs": ["%APPDATA%/ZCode", "%USERPROFILE%/.zcode"],
+    "registryNames": ["ZCode"],
+    "appPaths": [
+      "%LOCALAPPDATA%/Programs/ZCode/ZCode.exe",
+      "C:/Program Files/ZCode/ZCode.exe"
+    ]
+  },
+  "window": {
+    "titlePatterns": ["ZCode"],
+    "processNames": ["ZCode"]
+  }
+}

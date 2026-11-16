@@ -1,0 +1,71 @@
+import { readdirSync, statSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { getScrollbackDir } from './env'
+import { getSetting } from './db/repositories'
+import { ptyManager } from './pty/manager'
+import { pruneOrphanChangeData } from './changes/retention'
+import { createLogger } from './logger'
+
+const log = createLogger('maintenance')
+const DAY = 24 * 60 * 60 * 1000
+
+/**
+ * 终端原始流 / 文本快照的保留窗口。
+ * 归档事件已有自己的裁剪策略；这里只处理 scrollback 目录，避免无限增长。
+ */
+export function pruneScrollback(retentionDays?: number): number {
+  const days =
+    retentionDays ??
+    (Number(getSetting('archive.scrollbackRetentionDays')) || 90)
+  if (days <= 0) return 0
+
+  const cutoff = Date.now() - days * DAY
+  const dir = getScrollbackDir()
+  let removed = 0
+
+  let files: string[]
+  try {
+    files = readdirSync(dir)
+  } catch {
+    return 0
+  }
+
+  for (const file of files) {
+    const match = /^(.*)\.(log|txt|meta\.json)$/.exec(file)
+    if (!match) continue
+    const sessionId = match[1]
+    if (ptyManager.isRunning(sessionId)) continue
+
+    const full = join(dir, file)
+    try {
+      const info = statSync(full)
+      if (info.mtimeMs >= cutoff) continue
+      unlinkSync(full)
+      removed += 1
+    } catch {
+      /* 文件可能刚被删除 */
+    }
+  }
+
+  if (removed > 0) log.info('清理过期终端快照', { removed, days })
+  return removed
+}
+
+/** 孤儿基线回收：纯补漏，失败只记日志，绝不影响启动或主流程 */
+function runRetention(): void {
+  void pruneOrphanChangeData().catch((error) => {
+    log.debug('孤儿基线回收失败', { error: String(error) })
+  })
+}
+
+/** 启动时清一次，之后每 6 小时复查；定时器不阻止应用退出 */
+export function startMaintenance(): () => void {
+  pruneScrollback()
+  runRetention()
+  const timer = setInterval(() => {
+    pruneScrollback()
+    runRetention()
+  }, 6 * 60 * 60 * 1000)
+  timer.unref()
+  return () => clearInterval(timer)
+}

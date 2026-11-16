@@ -1,0 +1,325 @@
+import { z } from 'zod'
+
+/** Agent 的存在形态 */
+export type AgentKind = 'cli' | 'gui' | 'extension'
+
+/** 我们对 Agent 的控制能力 */
+export type AgentControl = 'pty' | 'window' | 'readonly'
+
+export type SessionStatus = 'idle' | 'running' | 'waiting' | 'done' | 'error' | 'killed'
+
+export type SessionMode = 'pty' | 'structured' | 'imported' | 'window'
+
+export interface AgentDiscoverSource {
+  globs: string[]
+  parser?: string
+}
+
+export interface AgentInstallHints {
+  /** 出现即认为已安装的目录（支持 %APPDATA% / %USERPROFILE% 等变量） */
+  appDataDirs: string[]
+  /** 注册表 Uninstall 项名称匹配 */
+  registryNames: string[]
+  /** 已知可执行文件绝对路径 */
+  appPaths: string[]
+}
+
+export interface AgentWindowHints {
+  titlePatterns: string[]
+  processNames: string[]
+}
+
+export interface AgentManifest {
+  id: string
+  name: string
+  kind: AgentKind
+  control: AgentControl
+  executables: string[]
+  versionArgs: string[]
+  spawn: {
+    args: string[]
+    env: Record<string, string>
+  }
+  capabilities: string[]
+  discover: AgentDiscoverSource[]
+  home: string[]
+  installHints: AgentInstallHints
+  window?: AgentWindowHints
+  description?: string
+}
+
+/** 运行期探测结果 */
+export interface AgentRuntime extends AgentManifest {
+  resolvedPath: string | null
+  resolvedVersion: string | null
+  available: boolean
+  detectedVia: 'path' | 'appdata' | 'registry' | 'none'
+  note?: string
+}
+
+export interface WorkspaceRecord {
+  id: string
+  name: string
+  path: string
+  isGit: boolean
+  createdAt: number
+  lastOpenedAt: number
+}
+
+/** 活动时间线事件类型：会话生命周期 / 进程 / 窗口 / 文件改动 */
+export type ActivityKind = 'session' | 'process' | 'window' | 'file' | 'error'
+
+export type ChangeFileStatus = 'added' | 'modified' | 'deleted' | 'renamed'
+export type ChangeReviewStatus = 'pending' | 'accepted' | 'reverted'
+
+export interface ChangeHunk {
+  index: number
+  header: string
+  additions: number
+  deletions: number
+  status: ChangeReviewStatus
+}
+
+/** 单个文件的改动（patch 为 unified diff 片段） */
+export interface ChangeFile {
+  id: number
+  changeSetId: string
+  path: string
+  oldPath: string | null
+  status: ChangeFileStatus
+  additions: number
+  deletions: number
+  patch: string | null
+  hunks: ChangeHunk[]
+  reviewed: ChangeReviewStatus
+  updatedAt: number
+}
+
+/** 一次会话产生的改动集合 */
+export interface ChangeSet {
+  id: string
+  sessionId: string | null
+  archiveSessionId: string | null
+  agentId: string
+  workspaceId: string | null
+  sessionTitle: string
+  repoRoot: string
+  cwd: string
+  source: 'git' | 'snapshot' | 'workbuddy'
+  baseRef: string | null
+  createdAt: number
+  lastActiveAt: number
+  filesCount: number
+  additions: number
+  deletions: number
+}
+
+export interface ChangeSetDetail {
+  set: ChangeSet
+  files: ChangeFile[]
+}
+
+export type GitChangeKind =
+  | 'modified'
+  | 'added'
+  | 'deleted'
+  | 'renamed'
+  | 'untracked'
+  | 'conflicted'
+
+export interface GitFileEntry {
+  path: string
+  oldPath: string | null
+  kind: GitChangeKind
+  code: string
+  additions: number
+  deletions: number
+}
+
+/** 工作区相对 HEAD 的真实 Git 状态（Git 标签页） */
+export interface GitStatus {
+  repoRoot: string
+  branch: string
+  files: GitFileEntry[]
+  additions: number
+  deletions: number
+}
+
+export interface GitFileDiff {
+  path: string
+  patch: string | null
+  additions: number
+  deletions: number
+  binary: boolean
+}
+
+export interface GitCommitResult {
+  ok: boolean
+  hash: string | null
+  summary: string
+}
+
+export interface ActivityEvent {
+  id: number
+  ts: number
+  kind: ActivityKind
+  sessionId: string
+  sessionTitle: string
+  agentId: string
+  message: string
+  detail: string | null
+}
+
+export interface SessionRecord {
+  id: string
+  agentId: string
+  workspaceId: string
+  title: string
+  mode: SessionMode
+  status: SessionStatus
+  cwd: string
+  argv: string[]
+  createdAt: number
+  startedAt: number | null
+  /** 进程退出时间 */
+  endedAt: number | null
+  /** 收尾完成时间：进程退出后，改动 / diff / 归档等副作用处理完才算 settled */
+  settledAt: number | null
+  exitCode: number | null
+  lastActiveAt: number
+  /** GUI / CLI 进程 PID；窗口会话用于进程监护 */
+  pid: number | null
+  /** GUI 窗口句柄；由 bridge 的 window.find 填充 */
+  hwnd: number | null
+  windowTitle: string | null
+}
+
+/** 终端外观偏好（持久化在 settings 表） */
+export interface TerminalPrefs {
+  fontFamily: string
+  fontSize: number
+  fontWeight: number
+  lineHeight: number
+  cursorBlink: boolean
+}
+
+export const TERMINAL_FONT_CHOICES = [
+  { id: 'JetBrains Mono Variable', label: 'JetBrains Mono' },
+  { id: 'Cascadia Code Variable', label: 'Cascadia Code' },
+  { id: 'Consolas', label: 'Consolas' }
+] as const
+
+export const DEFAULT_TERMINAL_PREFS: TerminalPrefs = {
+  fontFamily: 'JetBrains Mono Variable',
+  fontSize: 15,
+  fontWeight: 400,
+  lineHeight: 1.3,
+  cursorBlink: true
+}
+
+export interface AppInfo {
+  version: string
+  electron: string
+  node: string
+  chrome: string
+  platform: string
+  dataDir: string
+}
+
+export interface PtyDataEvent {
+  sessionId: string
+  data: string
+}
+
+export interface PtyExitEvent {
+  sessionId: string
+  exitCode: number
+}
+
+/** 会话变更的定向推送载荷；为空时调用方应回退到全量刷新 */
+export interface SessionsChangedEvent {
+  sessionId?: string
+  workspaceId?: string
+  removedId?: string
+}
+
+/** 会话回放数据：原始流带几何信息，另有纯文本快照兜底 */
+export interface SessionScrollback {
+  raw: string
+  cols: number | null
+  rows: number | null
+  transcript: string | null
+}
+
+export interface TranscriptInput {
+  sessionId: string
+  text: string
+  cols: number
+  rows: number
+}
+
+/** 统一事件（M2 起使用） */
+export type EventType =
+  | 'message'
+  | 'reasoning'
+  | 'tool_call'
+  | 'tool_result'
+  | 'file_edit'
+  | 'command'
+  | 'approval'
+  | 'token_usage'
+  | 'error'
+  | 'raw'
+
+export interface SessionEvent {
+  id: string
+  sessionId: string
+  seq: number
+  ts: number
+  type: EventType
+  payloadRaw: unknown
+  source: string
+}
+
+/* ------------------------------------------------------------------ */
+/* zod schemas —— 用于校验外部输入与 JSON manifest                      */
+/* ------------------------------------------------------------------ */
+
+export const agentDiscoverSourceSchema = z.object({
+  globs: z.array(z.string()),
+  parser: z.string().optional()
+})
+
+export const agentManifestSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  kind: z.enum(['cli', 'gui', 'extension']),
+  control: z.enum(['pty', 'window', 'readonly']),
+  executables: z.array(z.string()).default([]),
+  versionArgs: z.array(z.string()).default(['--version']),
+  spawn: z
+    .object({
+      args: z.array(z.string()).default([]),
+      env: z.record(z.string(), z.string()).default({})
+    })
+    .default({ args: [], env: {} }),
+  capabilities: z.array(z.string()).default([]),
+  discover: z.array(agentDiscoverSourceSchema).default([]),
+  home: z.array(z.string()).default([]),
+  installHints: z
+    .object({
+      appDataDirs: z.array(z.string()).default([]),
+      registryNames: z.array(z.string()).default([]),
+      appPaths: z.array(z.string()).default([])
+    })
+    .default({ appDataDirs: [], registryNames: [], appPaths: [] }),
+  window: z
+    .object({
+      titlePatterns: z.array(z.string()).default([]),
+      processNames: z.array(z.string()).default([])
+    })
+    .optional(),
+  description: z.string().optional()
+})
+
+export type AgentManifestInput = z.input<typeof agentManifestSchema>

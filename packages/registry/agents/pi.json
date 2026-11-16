@@ -1,0 +1,20 @@
+{
+  "id": "pi",
+  "name": "pi",
+  "kind": "cli",
+  "control": "pty",
+  "description": "CLI Agent，会话以 JSONL 事件日志落盘（~/.pi/agent/sessions）",
+  "executables": ["pi"],
+  "versionArgs": ["--version"],
+  "spawn": { "args": [], "env": {} },
+  "capabilities": ["pty", "history-jsonl"],
+  "discover": [
+    { "globs": ["%USERPROFILE%/.pi/agent/sessions/**/*.jsonl"], "parser": "pi" }
+  ],
+  "home": ["%USERPROFILE%/.pi"],
+  "installHints": {
+    "appDataDirs": ["%APPDATA%/npm"],
+    "registryNames": [],
+    "appPaths": ["%APPDATA%/npm/pi.cmd"]
+  }
+}

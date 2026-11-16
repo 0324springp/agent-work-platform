@@ -1,0 +1,158 @@
+import { existsSync, statSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import type { AgentManifest, AgentRuntime } from '@awp/core'
+import { AGENT_MANIFESTS } from '@awp/registry'
+import { createLogger } from '../logger'
+import { resolveInstallPath } from './install-paths'
+
+const log = createLogger('agents')
+
+const PATHEXT = ['.cmd', '.exe', '.bat', '.ps1', '.com']
+
+/** 展开 %VAR% 与 ~ */
+export function expandTemplate(template: string, env: NodeJS.ProcessEnv = process.env): string {
+  let result = template.startsWith('~') ? join(env.USERPROFILE ?? '', template.slice(1)) : template
+  result = result.replace(/%([^%]+)%/g, (_m, name: string) => env[name] ?? env[name.toUpperCase()] ?? '')
+  return result.replace(/\//g, '\\')
+}
+
+function searchDirs(): string[] {
+  const env = process.env
+  const dirs = (env.PATH ?? '').split(delimiter).filter(Boolean)
+  const extra = [
+    env.APPDATA ? join(env.APPDATA, 'npm') : '',
+    env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'pnpm') : '',
+    env.USERPROFILE ? join(env.USERPROFILE, 'AppData', 'Roaming', 'npm') : ''
+  ]
+  return [...dirs, ...extra.filter(Boolean)]
+}
+
+/** 在 PATH 与常见 npm 全局目录里查找可执行文件 */
+export function resolveExecutable(name: string): string | null {
+  if (!name) return null
+  const hasExt = PATHEXT.some((ext) => name.toLowerCase().endsWith(ext))
+  const candidates = hasExt ? [name] : PATHEXT.map((ext) => `${name}${ext}`)
+  for (const dir of searchDirs()) {
+    for (const candidate of candidates) {
+      const full = join(dir, candidate)
+      try {
+        if (existsSync(full) && statSync(full).isFile()) return full
+      } catch {
+        /* 忽略无权限目录 */
+      }
+    }
+  }
+  return null
+}
+
+function readVersion(exePath: string, args: string[]): string | null {
+  try {
+    const result = spawnSync(exePath, args, {
+      timeout: 5000,
+      windowsHide: true,
+      encoding: 'utf8',
+      shell: /\.(cmd|bat)$/i.test(exePath)
+    })
+    const raw = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim()
+    if (!raw) return null
+    const firstLine = raw.split(/\r?\n/).find((line) => line.trim().length > 0)
+    return firstLine ? firstLine.trim().slice(0, 120) : null
+  } catch (error) {
+    log.debug('读取版本失败', { exePath, error: String(error) })
+    return null
+  }
+}
+
+function detectOne(manifest: AgentManifest): AgentRuntime {
+  const base: Omit<AgentRuntime, 'resolvedPath' | 'resolvedVersion' | 'available' | 'detectedVia'> = manifest
+
+  // CLI：按可执行文件名探测
+  for (const name of manifest.executables) {
+    const found = resolveExecutable(name)
+    if (found) {
+      return {
+        ...base,
+        resolvedPath: found,
+        resolvedVersion: readVersion(found, manifest.versionArgs),
+        available: true,
+        detectedVia: 'path'
+      }
+    }
+  }
+
+  // 显式路径
+  for (const template of manifest.installHints.appPaths) {
+    const p = expandTemplate(template)
+    if (p && existsSync(p)) {
+      return {
+        ...base,
+        resolvedPath: p,
+        resolvedVersion: null,
+        available: true,
+        detectedVia: 'appdata'
+      }
+    }
+  }
+
+  // 注册表 / 开始菜单扫描（跨机器安装路径，不依赖本机硬编码）
+  const installed = resolveInstallPath(manifest)
+  if (installed) {
+    return {
+      ...base,
+      resolvedPath: installed,
+      resolvedVersion: null,
+      available: true,
+      detectedVia: 'registry',
+      note: '通过注册表 / 开始菜单定位安装路径'
+    }
+  }
+
+  // GUI：数据目录存在即视为已安装（安装路径在 M3 由 agent-bridge 补全）
+  for (const template of manifest.installHints.appDataDirs) {
+    const p = expandTemplate(template)
+    if (p && existsSync(p)) {
+      return {
+        ...base,
+        resolvedPath: null,
+        resolvedVersion: null,
+        available: true,
+        detectedVia: 'appdata',
+        note: '通过数据目录判定为已安装'
+      }
+    }
+  }
+
+  return {
+    ...base,
+    resolvedPath: null,
+    resolvedVersion: null,
+    available: false,
+    detectedVia: 'none'
+  }
+}
+
+let cache: { at: number; agents: AgentRuntime[] } | null = null
+const TTL = 30_000
+
+export function detectAgents(force = false): AgentRuntime[] {
+  if (!force && cache && Date.now() - cache.at < TTL) return cache.agents
+  const agents = AGENT_MANIFESTS.map(detectOne)
+  cache = { at: Date.now(), agents }
+  log.info('Agent 探测完成', {
+    available: agents.filter((a) => a.available).map((a) => a.id),
+    paths: Object.fromEntries(
+      agents.filter((a) => a.resolvedPath).map((a) => [a.id, a.resolvedPath])
+    )
+  })
+  return agents
+}
+
+export function getAgent(id: string): AgentRuntime | null {
+  return detectAgents().find((agent) => agent.id === id) ?? null
+}
+
+/** 安装索引刷新后清掉探测缓存，下一次查询重新解析路径 */
+export function invalidateAgentCache(): void {
+  cache = null
+}

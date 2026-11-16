@@ -1,0 +1,90 @@
+name: Bug 报告
+description: 报告可复现的功能异常或崩溃
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请先搜一下已有 Issue，避免重复。
+
+        **安全或隐私问题请不要在这里公开提交**，按仓库根目录 `SECURITY.md` 的说明，
+        用 GitHub 的 Security → Report a vulnerability 私下报告。
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 一句话说清现象，以及你预期应该怎样
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从启动应用到问题出现，按 1 / 2 / 3 写清楚
+      placeholder: |
+        1. 打开…
+        2. 启动… Agent
+        3. 点击…
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及的模块
+      options:
+        - CLI 终端 / 会话派发
+        - GUI 窗口嵌入 / 缩略图 / 键盘输入
+        - Diff 审阅 / 基线 / 回滚
+        - 历史归档 / 全文搜索
+        - 安装 / 打包 / 升级
+        - 其它
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本
+      placeholder: "例如 Windows 11 24H2"
+    validations:
+      required: true
+  - type: dropdown
+    id: dpi
+    attributes:
+      label: 显示缩放
+      options:
+        - 100%
+        - 125%
+        - 150%
+        - 175%
+        - 200%
+        - 其它 / 多显示器混合
+  - type: input
+    id: app-version
+    attributes:
+      label: 工作台版本
+      placeholder: "例如 0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: 涉及的 Agent 与版本
+      description: 不涉及具体 Agent 可填「无」
+      placeholder: "例如 Qoder 0.5.7"
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图（可选）
+      description: |
+        日志在 %APPDATA%/AgentWorkPlatform/data/logs。
+        贴之前请删掉本机用户名、绝对路径和会话内容里的敏感信息。
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索现有 Issue，确认不是重复报告
+          required: true
+        - label: 我已检查所附内容不含个人信息或私密代码
+          required: true

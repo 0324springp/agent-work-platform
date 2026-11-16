@@ -1,0 +1,287 @@
+import { create } from 'zustand'
+import {
+  DEFAULT_TERMINAL_PREFS,
+  type AgentRuntime,
+  type SessionRecord,
+  type SessionsChangedEvent,
+  type TerminalPrefs,
+  type WorkspaceRecord
+} from '@awp/core'
+
+export type AppView = 'workspace' | 'history' | 'activity' | 'review'
+
+interface AppState {
+  agents: AgentRuntime[]
+  workspaces: WorkspaceRecord[]
+  sessions: SessionRecord[]
+  openIds: string[]
+  activeId: string | null
+  view: AppView
+  terminalPrefs: TerminalPrefs
+  loaded: boolean
+  error: string | null
+
+  init: () => Promise<void>
+  setView: (view: AppView) => void
+  dispatchSession: (agentId: string, workspaceId: string, prompt: string) => Promise<void>
+  refreshAgents: () => Promise<void>
+  refreshSessions: () => Promise<void>
+  applySessionsChanged: (event: SessionsChangedEvent) => Promise<void>
+  addWorkspace: () => Promise<void>
+  addWorkspaceByPath: (path: string) => Promise<void>
+  removeWorkspace: (id: string) => Promise<void>
+  revealWorkspace: (id: string) => Promise<void>
+  createSession: (agentId: string, workspaceId: string) => Promise<void>
+  openSession: (id: string) => void
+  closeTab: (id: string) => void
+  setActive: (id: string) => void
+  stopSession: (id: string) => Promise<void>
+  restartSession: (id: string, cols: number, rows: number) => Promise<void>
+  relaunchSession: (id: string) => Promise<void>
+  removeSession: (id: string) => Promise<void>
+  renameSession: (id: string, title: string) => Promise<void>
+  focusWindow: (id: string) => Promise<boolean>
+  setTerminalPrefs: (patch: Partial<TerminalPrefs>) => Promise<void>
+  setError: (message: string | null) => void
+}
+
+function lastActive(openIds: string[], removed: string, activeId: string | null): string | null {
+  const remaining = openIds.filter((id) => id !== removed)
+  if (activeId !== removed) return activeId
+  return remaining.length > 0 ? (remaining[remaining.length - 1] ?? null) : null
+}
+
+export const useApp = create<AppState>((set, get) => ({
+  agents: [],
+  workspaces: [],
+  sessions: [],
+  openIds: [],
+  activeId: null,
+  view: 'workspace',
+  terminalPrefs: DEFAULT_TERMINAL_PREFS,
+  loaded: false,
+  error: null,
+
+  init: async () => {
+    try {
+      const [agents, workspaces, sessions, terminalPrefs] = await Promise.all([
+        window.awp.agents.list(),
+        window.awp.workspaces.list(),
+        window.awp.sessions.list(),
+        window.awp.settings.getTerminal()
+      ])
+      const running = sessions.find((s) => s.status === 'running')
+      set({
+        agents,
+        workspaces,
+        sessions,
+        terminalPrefs,
+        loaded: true,
+        openIds: running ? [running.id] : [],
+        activeId: running?.id ?? null
+      })
+    } catch (error) {
+      set({ error: String(error), loaded: true })
+    }
+  },
+
+  setView: (view) => set({ view }),
+
+  dispatchSession: async (agentId, workspaceId, prompt) => {
+    try {
+      const text = prompt.trim()
+      const session = await window.awp.sessions.create({
+        agentId,
+        workspaceId,
+        title: text ? text.slice(0, 40) : undefined
+      })
+      // 先拉起进程再开标签页：保证 initialInput 只写一次，且终端挂载时已有回放数据
+      await window.awp.sessions.start({
+        sessionId: session.id,
+        cols: 120,
+        rows: 32,
+        initialInput: text || undefined
+      })
+      set((state) => ({
+        view: 'workspace',
+        sessions: [session, ...state.sessions],
+        openIds: state.openIds.includes(session.id) ? state.openIds : [...state.openIds, session.id],
+        activeId: session.id
+      }))
+      await get().refreshSessions()
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  refreshAgents: async () => {
+    const agents = await window.awp.agents.refresh()
+    set({ agents })
+  },
+
+  refreshSessions: async () => {
+    const sessions = await window.awp.sessions.list()
+    set({ sessions })
+  },
+
+  applySessionsChanged: async (event) => {
+    if (event.removedId) {
+      const removed = event.removedId
+      set((state) => ({
+        sessions: state.sessions.filter((session) => session.id !== removed),
+        openIds: state.openIds.filter((id) => id !== removed),
+        activeId: lastActive(state.openIds, removed, state.activeId)
+      }))
+      return
+    }
+
+    if (event.sessionId) {
+      const session = await window.awp.sessions.get(event.sessionId)
+      if (!session) {
+        await get().refreshSessions()
+        return
+      }
+      set((state) => {
+        const exists = state.sessions.some((item) => item.id === session.id)
+        return {
+          sessions: exists
+            ? state.sessions.map((item) => (item.id === session.id ? session : item))
+            : [session, ...state.sessions]
+        }
+      })
+      return
+    }
+
+    await get().refreshSessions()
+  },
+
+  addWorkspace: async () => {
+    try {
+      const created = await window.awp.workspaces.pick()
+      if (!created) return
+      const workspaces = await window.awp.workspaces.list()
+      set({ workspaces })
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  addWorkspaceByPath: async (path) => {
+    await window.awp.workspaces.create({ path })
+    set({ workspaces: await window.awp.workspaces.list() })
+  },
+
+  removeWorkspace: async (id) => {
+    await window.awp.workspaces.remove(id)
+    const [workspaces, sessions] = await Promise.all([
+      window.awp.workspaces.list(),
+      window.awp.sessions.list()
+    ])
+    const sessionIds = new Set(sessions.map((s) => s.id))
+    set((state) => ({
+      workspaces,
+      sessions,
+      openIds: state.openIds.filter((sid) => sessionIds.has(sid))
+    }))
+  },
+
+  revealWorkspace: async (id) => {
+    await window.awp.workspaces.reveal(id)
+  },
+
+  createSession: async (agentId, workspaceId) => {
+    try {
+      const session = await window.awp.sessions.create({ agentId, workspaceId })
+      set((state) => ({
+        view: 'workspace',
+        sessions: [session, ...state.sessions],
+        openIds: state.openIds.includes(session.id) ? state.openIds : [...state.openIds, session.id],
+        activeId: session.id
+      }))
+      await get().refreshSessions()
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  openSession: (id) => {
+    set((state) => ({
+      view: 'workspace',
+      openIds: state.openIds.includes(id) ? state.openIds : [...state.openIds, id],
+      activeId: id
+    }))
+  },
+
+  closeTab: (id) => {
+    set((state) => ({
+      openIds: state.openIds.filter((sid) => sid !== id),
+      activeId: lastActive(state.openIds, id, state.activeId)
+    }))
+  },
+
+  setActive: (id) => set({ activeId: id }),
+
+  stopSession: async (id) => {
+    await window.awp.sessions.stop(id)
+    await get().refreshSessions()
+  },
+
+  restartSession: async (id, cols, rows) => {
+    await window.awp.sessions.restart({ sessionId: id, cols, rows })
+    await get().refreshSessions()
+  },
+
+  /** 强制结束应用并用 Agent 声明的参数重新启动（应用嵌入修复参数） */
+  relaunchSession: async (id) => {
+    await window.awp.sessions.relaunch(id)
+    await get().refreshSessions()
+  },
+
+  removeSession: async (id) => {
+    await window.awp.sessions.remove(id)
+    const sessions = get().sessions.filter((s) => s.id !== id)
+    set((state) => ({
+      sessions,
+      openIds: state.openIds.filter((sid) => sid !== id),
+      activeId: lastActive(state.openIds, id, state.activeId)
+    }))
+  },
+
+  renameSession: async (id, title) => {
+    await window.awp.sessions.rename(id, title)
+    await get().refreshSessions()
+  },
+
+  focusWindow: async (id) => {
+    try {
+      return await window.awp.sessions.focusWindow(id)
+    } catch (error) {
+      set({ error: String(error) })
+      return false
+    }
+  },
+
+  setTerminalPrefs: async (patch) => {
+    const next = { ...get().terminalPrefs, ...patch }
+    set({ terminalPrefs: next })
+    try {
+      const saved = await window.awp.settings.setTerminal(next)
+      set({ terminalPrefs: saved })
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  setError: (message) => set({ error: message })
+}))
+
+export function findAgent(agents: AgentRuntime[], id: string): AgentRuntime | undefined {
+  return agents.find((agent) => agent.id === id)
+}
+
+export function findWorkspace(
+  workspaces: WorkspaceRecord[],
+  id: string
+): WorkspaceRecord | undefined {
+  return workspaces.find((workspace) => workspace.id === id)
+}

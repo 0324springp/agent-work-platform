@@ -1,0 +1,37 @@
+{
+  "id": "qoder",
+  "name": "Qoder",
+  "kind": "gui",
+  "control": "window",
+  "description": "桌面 IDE。会话格式待嗅探（%APPDATA%/Qoder），先提供 L1 监护",
+  "executables": [],
+  "versionArgs": [],
+  "spawn": {
+    "args": [
+      "--disable-direct-composition",
+      "--disable-features=CalculateNativeWinOcclusion",
+      "--disable-backgrounding-occluded-windows"
+    ],
+    "env": {}
+  },
+  "capabilities": ["window", "history-jsonl"],
+  "discover": [
+    {
+      "globs": ["%USERPROFILE%/.qoder-cn/projects/**/*.jsonl"],
+      "parser": "qoder"
+    }
+  ],
+  "home": ["%USERPROFILE%/.qoder", "%USERPROFILE%/.qoder-cli"],
+  "installHints": {
+    "appDataDirs": ["%APPDATA%/Qoder", "%APPDATA%/com.qodercn.app.stable"],
+    "registryNames": ["Qoder"],
+    "appPaths": [
+      "%LOCALAPPDATA%/Programs/Qoder/Qoder.exe",
+      "C:/Program Files/Qoder/Qoder.exe"
+    ]
+  },
+  "window": {
+    "titlePatterns": ["Qoder"],
+    "processNames": ["Qoder", "qoder"]
+  }
+}

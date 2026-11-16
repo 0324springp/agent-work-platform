@@ -1,0 +1,486 @@
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { z } from 'zod'
+import {
+  DEFAULT_TERMINAL_PREFS,
+  IPC,
+  archiveEventsSchema,
+  archiveImportSchema,
+  archiveRemoveSchema,
+  archiveSearchSchema,
+  changeFileSchema,
+  changeHunkSchema,
+  changeRefreshSchema,
+  changeSetIdSchema,
+  embedVisibleSchema,
+  gitCommitSchema,
+  gitCwdSchema,
+  gitDiffSchema,
+  ptyResizeSchema,
+  ptyWriteSchema,
+  sessionCreateSchema,
+  sessionIdSchema,
+  sessionRenameSchema,
+  sessionStartSchema,
+  terminalPrefsSchema,
+  thumbRectSchema,
+  transcriptSchema,
+  workspaceCreateSchema,
+  workspaceRemoveSchema,
+  type AgentRuntime,
+  type AppInfo,
+  type SessionRecord,
+  type TerminalPrefs
+} from '@awp/core'
+import { detectAgents, getAgent, invalidateAgentCache } from './agents/detect'
+import { startInstallDiscovery } from './agents/install-paths'
+import {
+  createSession,
+  createWorkspace,
+  getSession,
+  getSetting,
+  getWorkspace,
+  listSessions,
+  listWorkspaces,
+  removeSession,
+  removeWorkspace,
+  setSetting,
+  touchWorkspace,
+  updateSession
+} from './db/repositories'
+import { ptyManager, readScrollback, writePtyMeta } from './pty/manager'
+import { windowSessionManager } from './window/manager'
+import { thumbnailManager } from './window/thumbnail'
+import { embedManager } from './window/embed'
+import { killProcessTree } from './window/process-kill'
+import { bridge } from './bridge/client'
+import {
+  archiveStats,
+  listArchivedEvents,
+  listArchivedSessions,
+  removeArchivedSession,
+  searchArchive
+} from './db/archive-repo'
+import { getArchiveStatus, runArchiveImport } from './archive/importer'
+import { clearActivity, listActivity, recordSessionActivity } from './activity'
+import { startFileActivity, stopFileActivity } from './file-activity'
+import {
+  acceptFile,
+  acceptHunk,
+  cleanupSessionChanges,
+  ensureBaseline,
+  getSet,
+  listSets,
+  refreshChanges,
+  revertFile,
+  revertHunk
+} from './changes/service'
+import { commitWorktree, diffForFile, revertWorktreeFile, statusForPath } from './changes/worktree'
+import { getBaseline } from './db/change-repo'
+import { getDataDir, getMetaPath, getScrollbackPath, getTranscriptPath } from './env'
+import { createLogger } from './logger'
+import { unlink } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
+
+const log = createLogger('ipc')
+
+function broadcast(channel: string, payload?: unknown): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload)
+  }
+}
+
+function handle<S extends z.ZodType>(
+  channel: string,
+  schema: S,
+  handler: (input: z.infer<S>, event: IpcMainInvokeEvent) => unknown | Promise<unknown>
+): void {
+  ipcMain.handle(channel, async (event, raw) => {
+    const parsed = schema.safeParse(raw)
+    if (!parsed.success) {
+      throw new Error(`参数校验失败 (${channel}): ${parsed.error.message}`)
+    }
+    return handler(parsed.data, event)
+  })
+}
+
+function handleVoid(channel: string, handler: () => unknown | Promise<unknown>): void {
+  ipcMain.handle(channel, async () => handler())
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function removeSessionFiles(sessionId: string): Promise<void> {
+  await Promise.all([
+    unlink(getScrollbackPath(sessionId)),
+    unlink(getMetaPath(sessionId)),
+    unlink(getTranscriptPath(sessionId))
+  ]).catch(() => undefined)
+}
+
+export function registerIpc(): void {
+  /* ---------------------------------- app --------------------------------- */
+
+  handleVoid(IPC.appPing, () => 'pong')
+
+  handleVoid(IPC.appInfo, (): AppInfo => ({
+    version: app.getVersion(),
+    electron: process.versions.electron ?? '',
+    node: process.versions.node,
+    chrome: process.versions.chrome ?? '',
+    platform: `${process.platform} ${process.arch}`,
+    dataDir: getDataDir()
+  }))
+
+  /* --------------------------------- agents -------------------------------- */
+
+  handleVoid(IPC.agentsList, (): AgentRuntime[] => detectAgents())
+  handleVoid(IPC.agentsRefresh, async (): Promise<AgentRuntime[]> => {
+    await startInstallDiscovery()
+    invalidateAgentCache()
+    return detectAgents(true)
+  })
+
+  /* ------------------------------- workspaces ------------------------------ */
+
+  handleVoid(IPC.workspacesList, () => listWorkspaces())
+
+  handle(IPC.workspacesCreate, workspaceCreateSchema, (input) => {
+    const workspace = createWorkspace(input)
+    log.info('添加工作区', { id: workspace.id, path: workspace.path })
+    return workspace
+  })
+
+  handleVoid(IPC.workspacesPick, async () => {
+    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    const dir = result.filePaths[0]
+    if (result.canceled || !dir) return null
+    return createWorkspace({ path: dir })
+  })
+
+  handle(IPC.workspacesRemove, workspaceRemoveSchema, async ({ id }) => {
+    const sessions = listSessions().filter((s) => s.workspaceId === id)
+    for (const session of sessions) {
+      if (windowSessionManager.isRunning(session.id)) await windowSessionManager.stop(session.id)
+      else if (ptyManager.isRunning(session.id)) ptyManager.stop(session.id)
+      await removeSessionFiles(session.id)
+    }
+    removeWorkspace(id)
+  })
+
+  handle(IPC.sessionsScrollback, sessionIdSchema, ({ sessionId }) => readScrollback(sessionId))
+
+  handle(IPC.sessionsSaveTranscript, transcriptSchema, ({ sessionId, text, cols, rows }) => {
+    try {
+      writeFileSync(getTranscriptPath(sessionId), text, 'utf8')
+      writePtyMeta(sessionId, cols, rows)
+    } catch (error) {
+      log.warn('保存纯文本快照失败', { sessionId, error: String(error) })
+    }
+  })
+
+  handle(IPC.workspacesReveal, workspaceRemoveSchema, async ({ id }) => {
+    const workspace = getWorkspace(id)
+    if (workspace) await shell.openPath(workspace.path)
+  })
+
+  /* -------------------------------- sessions ------------------------------- */
+
+  handleVoid(IPC.sessionsList, () => listSessions())
+
+  handle(IPC.sessionsGet, sessionIdSchema, ({ sessionId }) => getSession(sessionId))
+
+  handle(IPC.sessionsCreate, sessionCreateSchema, (input): SessionRecord => {
+    const agent = getAgent(input.agentId)
+    if (!agent) throw new Error(`未知 Agent: ${input.agentId}`)
+    if (!agent.available) throw new Error(`Agent「${agent.name}」未安装或不可用`)
+    if (agent.control !== 'pty' && agent.control !== 'window') {
+      throw new Error(`「${agent.name}」当前控制方式（${agent.control}）暂不支持`)
+    }
+    if (agent.control === 'window' && !agent.resolvedPath) {
+      throw new Error(`未能定位「${agent.name}」的可执行文件，无法启动 GUI 会话`)
+    }
+    const workspace = getWorkspace(input.workspaceId)
+    if (!workspace) throw new Error('工作区不存在')
+
+    const session = createSession({
+      agentId: agent.id,
+      workspaceId: workspace.id,
+      title: input.title?.trim() || agent.name,
+      mode: agent.control === 'window' ? 'window' : 'pty',
+      cwd: workspace.path,
+      argv: [agent.resolvedPath ?? agent.id, ...agent.spawn.args]
+    })
+    touchWorkspace(workspace.id)
+    broadcast(IPC.evtSessionsChanged, {
+      sessionId: session.id,
+      workspaceId: workspace.id
+    })
+    recordSessionActivity(session, 'session', '创建会话', `${agent.name} · ${workspace.path}`)
+    log.info('创建会话', { id: session.id, agent: agent.id, workspace: workspace.path })
+    return session
+  })
+
+  handle(IPC.sessionsStart, sessionStartSchema, async (input) => {
+    const session = getSession(input.sessionId)
+    if (!session) throw new Error('会话不存在')
+    const agent = getAgent(session.agentId)
+    if (!agent) throw new Error('Agent 不可用')
+
+    await ensureBaseline(session)
+
+    if (session.mode === 'window') {
+      await windowSessionManager.start(session, agent)
+      startFileActivity(session)
+      return
+    }
+
+    ptyManager.start(session, agent, input.cols, input.rows, input.initialInput)
+    startFileActivity(session)
+    broadcast(IPC.evtSessionsChanged, {
+      sessionId: session.id,
+      workspaceId: session.workspaceId
+    })
+  })
+
+  handle(IPC.sessionsStop, sessionIdSchema, async ({ sessionId }) => {
+    await thumbnailManager.unbind(sessionId)
+    await embedManager.detach(sessionId)
+    stopFileActivity(sessionId)
+    if (windowSessionManager.isRunning(sessionId)) {
+      await windowSessionManager.stop(sessionId)
+      return
+    }
+    ptyManager.stop(sessionId)
+  })
+
+  handle(IPC.sessionsRestart, sessionStartSchema, async (input) => {
+    const session = getSession(input.sessionId)
+    if (!session) throw new Error('会话不存在')
+    const agent = getAgent(session.agentId)
+    if (!agent) throw new Error('Agent 不可用')
+    stopFileActivity(session.id)
+    await ensureBaseline(session)
+
+    if (session.mode === 'window') {
+      if (windowSessionManager.isRunning(session.id)) {
+        await windowSessionManager.stop(session.id)
+        for (let i = 0; i < 40 && windowSessionManager.isRunning(session.id); i += 1) {
+          await sleep(150)
+        }
+      }
+      await windowSessionManager.start(session, agent)
+      startFileActivity(session)
+      return
+    }
+
+    if (ptyManager.isRunning(session.id)) {
+      ptyManager.stop(session.id)
+      for (let i = 0; i < 40 && ptyManager.isRunning(session.id); i += 1) {
+        await sleep(150)
+      }
+    }
+    ptyManager.start(session, agent, input.cols, input.rows, input.initialInput)
+    startFileActivity(session)
+    broadcast(IPC.evtSessionsChanged, {
+      sessionId: session.id,
+      workspaceId: session.workspaceId
+    })
+  })
+
+  /**
+   * 「重启应用」：强制结束当前 GUI 进程（包括接管来的用户实例），再用 agent 声明的
+   * 启动参数重新拉起。用于接管了旧参数实例、需要应用新嵌入参数的场景。
+   */
+  handle(IPC.sessionsRelaunch, sessionIdSchema, async ({ sessionId }) => {
+    const session = getSession(sessionId)
+    if (!session) throw new Error('会话不存在')
+    const agent = getAgent(session.agentId)
+    if (!agent) throw new Error('Agent 不存在')
+
+    await thumbnailManager.unbind(sessionId)
+    await embedManager.detach(sessionId)
+    stopFileActivity(sessionId)
+
+    if (windowSessionManager.isRunning(sessionId)) {
+      await windowSessionManager.stop(sessionId, true)
+      for (let i = 0; i < 40 && windowSessionManager.isRunning(sessionId); i += 1) {
+        await sleep(150)
+      }
+    } else if (session.pid) {
+      // 会话已结束但进程还在：同样强制结束，避免 start 直接接管旧实例
+      await killProcessTree(session.pid)
+      await bridge.killTree(session.pid)
+      await sleep(500)
+    }
+
+    await ensureBaseline(session)
+    await windowSessionManager.start(session, agent)
+    startFileActivity(session)
+    broadcast(IPC.evtSessionsChanged, {
+      sessionId: session.id,
+      workspaceId: session.workspaceId
+    })
+  })
+
+  handle(IPC.sessionsFocusWindow, sessionIdSchema, async ({ sessionId }) => {
+    const session = getSession(sessionId)
+    if (!session?.hwnd) return false
+    return bridge.windowFocus(session.hwnd)
+  })
+
+  handle(IPC.sessionsThumbBind, thumbRectSchema, async (input) => {
+    const session = getSession(input.sessionId)
+    if (!session) return null
+    return thumbnailManager.bind(session, input)
+  })
+
+  handle(IPC.sessionsThumbUpdate, thumbRectSchema, async (input) => {
+    const session = getSession(input.sessionId)
+    if (!session) return false
+    return thumbnailManager.update(session, input)
+  })
+
+  handle(IPC.sessionsThumbUnbind, sessionIdSchema, async ({ sessionId }) => {
+    await thumbnailManager.unbind(sessionId)
+  })
+
+  handle(IPC.sessionsEmbedStart, thumbRectSchema, async (input) => {
+    const session = getSession(input.sessionId)
+    if (!session) return false
+    return embedManager.embed(session, input)
+  })
+
+  handle(IPC.sessionsEmbedUpdate, thumbRectSchema, async (input) => {
+    const session = getSession(input.sessionId)
+    if (!session) return false
+    return embedManager.update(session, input)
+  })
+
+  handle(IPC.sessionsEmbedDetach, sessionIdSchema, async ({ sessionId }) => {
+    await embedManager.detach(sessionId)
+  })
+
+  handle(IPC.sessionsEmbedVisible, embedVisibleSchema, async ({ sessionId, visible }) => {
+    await embedManager.setVisible(sessionId, visible)
+  })
+
+  handle(IPC.sessionsRemove, sessionIdSchema, async ({ sessionId }) => {
+    const session = getSession(sessionId)
+    await thumbnailManager.unbind(sessionId)
+    await embedManager.detach(sessionId)
+    stopFileActivity(sessionId)
+    if (windowSessionManager.isRunning(sessionId)) await windowSessionManager.stop(sessionId)
+    else if (ptyManager.isRunning(sessionId)) ptyManager.stop(sessionId)
+    if (session) recordSessionActivity(session, 'session', '删除会话')
+    const baseline = getBaseline(sessionId)
+    await cleanupSessionChanges(sessionId, baseline?.repoRoot)
+    removeSession(sessionId)
+    await removeSessionFiles(sessionId)
+    broadcast(IPC.evtSessionsChanged, {
+      removedId: sessionId,
+      workspaceId: session?.workspaceId
+    })
+  })
+
+  handle(IPC.sessionsRename, sessionRenameSchema, ({ sessionId, title }) => {
+    const session = getSession(sessionId)
+    updateSession(sessionId, { title })
+    broadcast(IPC.evtSessionsChanged, {
+      sessionId,
+      workspaceId: session?.workspaceId
+    })
+  })
+
+  /* ---------------------------------- pty ---------------------------------- */
+
+  handle(IPC.ptyWrite, ptyWriteSchema, ({ sessionId, data }) => {
+    ptyManager.write(sessionId, data)
+  })
+
+  handle(IPC.ptyResize, ptyResizeSchema, ({ sessionId, cols, rows }) => {
+    ptyManager.resize(sessionId, cols, rows)
+  })
+
+  /* --------------------------------- archive -------------------------------- */
+
+  handleVoid(IPC.archiveStatus, () => getArchiveStatus())
+
+  handle(IPC.archiveImport, archiveImportSchema, ({ agentId }) => runArchiveImport(agentId))
+
+  handleVoid(IPC.archiveSessions, () => listArchivedSessions())
+
+  handle(IPC.archiveEvents, archiveEventsSchema, ({ sessionId, offset, limit }) =>
+    listArchivedEvents(sessionId, offset, limit)
+  )
+
+  handle(IPC.archiveSearch, archiveSearchSchema, ({ query, agentId, limit }) =>
+    searchArchive(query, agentId, limit)
+  )
+
+  handleVoid(IPC.archiveStats, () => archiveStats())
+
+  handle(IPC.archiveRemove, archiveRemoveSchema, ({ sessionId }) => {
+    removeArchivedSession(sessionId)
+    broadcast(IPC.evtArchiveChanged)
+  })
+
+  /* -------------------------------- activity ------------------------------- */
+
+  handleVoid(IPC.activityList, () => listActivity())
+  handleVoid(IPC.activityClear, () => {
+    clearActivity()
+    return null
+  })
+
+  /* --------------------------------- changes -------------------------------- */
+
+  handleVoid(IPC.changesList, () => listSets())
+  handle(IPC.changesGet, changeSetIdSchema, ({ changeSetId }) => getSet(changeSetId))
+  handle(IPC.changesRefresh, changeRefreshSchema, (input) => refreshChanges(input))
+  handle(IPC.changesAcceptFile, changeFileSchema, ({ fileId }) => acceptFile(fileId))
+  handle(IPC.changesRevertFile, changeFileSchema, ({ fileId }) => revertFile(fileId))
+  handle(IPC.changesAcceptHunk, changeHunkSchema, ({ fileId, hunkIndex }) =>
+    acceptHunk(fileId, hunkIndex)
+  )
+  handle(IPC.changesRevertHunk, changeHunkSchema, ({ fileId, hunkIndex }) =>
+    revertHunk(fileId, hunkIndex)
+  )
+
+  /* ----------------------------------- git ---------------------------------- */
+
+  handle(IPC.gitStatus, gitCwdSchema, ({ cwd }) => statusForPath(cwd))
+  handle(IPC.gitDiff, gitDiffSchema, ({ cwd, path }) => diffForFile(cwd, path))
+  handle(IPC.gitCommit, gitCommitSchema, async ({ cwd, message }) => {
+    const result = await commitWorktree(cwd, message)
+    if (result.ok) broadcast(IPC.evtChangesChanged)
+    return result
+  })
+  handle(IPC.gitRevertFile, gitDiffSchema, async ({ cwd, path }) => {
+    await revertWorktreeFile(cwd, path)
+    broadcast(IPC.evtChangesChanged)
+  })
+
+  /* -------------------------------- settings ------------------------------- */
+
+  handleVoid(IPC.settingsGetTerminal, readTerminalPrefs)
+
+  handle(IPC.settingsSetTerminal, terminalPrefsSchema, (prefs): TerminalPrefs => {
+    setSetting(TERMINAL_PREFS_KEY, JSON.stringify(prefs))
+    return prefs
+  })
+
+  log.info('IPC 已注册')
+}
+
+const TERMINAL_PREFS_KEY = 'terminal.prefs'
+
+function readTerminalPrefs(): TerminalPrefs {
+  const raw = getSetting(TERMINAL_PREFS_KEY)
+  if (!raw) return DEFAULT_TERMINAL_PREFS
+  try {
+    const parsed = terminalPrefsSchema.safeParse(JSON.parse(raw))
+    return parsed.success ? parsed.data : DEFAULT_TERMINAL_PREFS
+  } catch {
+    return DEFAULT_TERMINAL_PREFS
+  }
+}
