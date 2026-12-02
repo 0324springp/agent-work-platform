@@ -15,9 +15,9 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
   const previewRef = useRef<HTMLDivElement>(null)
   const [thumbState, setThumbState] = useState<ThumbState>('idle')
   const [embedState, setEmbedState] = useState<ThumbState>('idle')
-  const [mode, setMode] = useState<PreviewMode>(() =>
-    session.agentId === 'qoder' ? 'embed' : 'thumbnail'
-  )
+  // 默认一律用 DWM 缩略图：不受 SetParent / DirectComposition 合成影响，开箱不黑屏。
+  // 需要直接操作原窗口时，用户可手动点「嵌入窗口」切换（失败会自动回退）。
+  const [mode, setMode] = useState<PreviewMode>('thumbnail')
   const [notice, setNotice] = useState<string | null>(null)
   const [relaunchAvailable, setRelaunchAvailable] = useState(false)
   const [embedRetry, setEmbedRetry] = useState(0)
@@ -232,7 +232,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
       className="absolute inset-0 flex flex-col overflow-hidden bg-[#0b0e14] px-5 py-4"
       style={{ display: visible ? 'flex' : 'none' }}
     >
-      <div className="mx-auto flex h-full w-full max-w-[1100px] min-h-0 flex-col">
+      <div className="flex h-full w-full min-h-0 flex-col">
         <div className="shrink-0 rounded-xl border border-[#243044] bg-[#0e131b] p-4">
           <div className="flex items-center gap-2">
             <span className="grid size-9 place-items-center rounded-lg bg-gradient-to-br from-[#8b5cf6] to-[#3b82f6] text-[14px] font-bold text-white">

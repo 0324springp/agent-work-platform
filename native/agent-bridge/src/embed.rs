@@ -4,18 +4,20 @@ use std::sync::{Mutex, OnceLock};
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     RedrawWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
 };
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, SetFocus, VK_LBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetParent, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsChild,
-    IsWindow, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, WindowFromPoint, GWL_EXSTYLE,
-    GWL_STYLE, HWND_TOP, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW,
-    SW_SHOWNOACTIVATE,
+    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetParent,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsChild, IsWindow, SetForegroundWindow,
+    SetParent, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, SwitchToThisWindow,
+    TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GWL_EXSTYLE, GWL_STYLE, HWND_TOP, MSG,
+    MSLLHOOKSTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW,
+    SW_SHOWNOACTIVATE, WH_MOUSE_LL, WM_LBUTTONDOWN,
 };
 
 #[derive(Debug, Deserialize)]
@@ -221,7 +223,7 @@ pub fn embed(params: EmbedParams) -> Result<Value> {
     let parent_thread = unsafe { GetWindowThreadProcessId(parent, None) };
     let target_thread = unsafe { GetWindowThreadProcessId(target, None) };
     attach_input(parent_thread, target_thread, true);
-    start_focus_watcher(params.target_hwnd, params.parent_hwnd);
+    ensure_focus_hook();
     // 目标应用可能正在加载 / 重建合成器：稍后再推两次，覆盖首帧黑屏
     let target_raw = params.target_hwnd;
     let parent_raw = params.parent_hwnd;
@@ -349,44 +351,69 @@ fn release_input(target: HWND) {
     attach_input(parent_thread, target_thread, false);
 }
 
-/// 鼠标左键按下且落在目标窗口（或其子窗口）上时，把键盘焦点交给目标应用。
-fn start_focus_watcher(target_hwnd: i64, parent_hwnd: i64) {
-    std::thread::spawn(move || {
-        let mut was_down = false;
-        loop {
-            std::thread::sleep(std::time::Duration::from_millis(60));
-            let target = wnd(target_hwnd);
-            if unsafe { !IsWindow(Some(target)).as_bool() } {
-                return;
-            }
-            // 已 detach / 被应用还原：结束监听
-            let parent_now = unsafe { GetParent(target) }
-                .map(|hwnd| hwnd.0 as i64)
-                .unwrap_or(0);
-            if parent_now != parent_hwnd {
-                return;
-            }
+/// 鼠标左键按下且落在目标窗口（或其子窗口）上时，把键盘 / 输入法焦点交给目标应用。
+///
+/// 用 WH_MOUSE_LL 而不是轮询 GetAsyncKeyState：轮询间隔内完成的快速点击会被漏掉，
+/// 导致「点了但不生效，第二次点才行」，而 IME 仍挂在宿主窗口上时，候选框会跑到
+/// 屏幕左上角（宿主没有文本输入上下文，拿不到光标矩形）。
+static HOOK_STARTED: OnceLock<()> = OnceLock::new();
 
-            let down = (unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } as u16 & 0x8000) != 0;
-            if down && !was_down {
-                focus_child_if_clicked(target);
-            }
-            was_down = down;
-        }
+fn ensure_focus_hook() {
+    HOOK_STARTED.get_or_init(|| {
+        let _ = std::thread::Builder::new()
+            .name("awp-embed-focus".to_string())
+            .spawn(|| unsafe {
+                let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) else {
+                    return;
+                };
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                let _ = UnhookWindowsHookEx(hook);
+            });
     });
 }
 
-fn focus_child_if_clicked(target: HWND) {
-    let mut point = POINT::default();
-    if unsafe { GetCursorPos(&mut point) }.is_err() {
-        return;
+unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && wparam.0 as u32 == WM_LBUTTONDOWN {
+        let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+        focus_embedded_at(info.pt);
     }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+fn focus_embedded_at(point: POINT) {
     let hit = unsafe { WindowFromPoint(point) };
-    let inside = hit == target || unsafe { IsChild(target, hit).as_bool() };
-    if !inside {
+    if hit.0.is_null() {
         return;
     }
+    // 先取出目标集合再释放锁：SetFocus / AttachThreadInput 可能触发消息回流
+    let targets: Vec<HWND> = embeds()
+        .lock()
+        .unwrap()
+        .keys()
+        .map(|raw| HWND(*raw as _))
+        .collect();
+    for target in targets {
+        if target == hit || unsafe { IsChild(target, hit).as_bool() } {
+            focus_child(target);
+            return;
+        }
+    }
+}
+
+fn focus_child(target: HWND) {
     unsafe {
+        // 点击嵌入窗口时要把宿主顶层窗口一起带到前台。
+        // 嵌入窗口属于目标进程的线程，单独点击它不会激活宿主，宿主/输入法上下文
+        // 仍停留在旧状态，候选框会跑到屏幕左上角（拿不到光标矩形）。
+        if let Ok(parent) = GetParent(target) {
+            if !parent.0.is_null() {
+                activate_window(parent);
+            }
+        }
         let target_thread = GetWindowThreadProcessId(target, None);
         let self_thread = GetCurrentThreadId();
         if target_thread == 0 || target_thread == self_thread {
@@ -395,6 +422,27 @@ fn focus_child_if_clicked(target: HWND) {
         if AttachThreadInput(self_thread, target_thread, true).as_bool() {
             let _ = SetFocus(Some(target));
             let _ = AttachThreadInput(self_thread, target_thread, false);
+        }
+    }
+}
+
+/// 尽力把窗口带到前台（前台锁会让 SetForegroundWindow 失败，失败时用 SwitchToThisWindow 兜底）
+fn activate_window(hwnd: HWND) {
+    unsafe {
+        if GetForegroundWindow() == hwnd {
+            return;
+        }
+        let target_thread = GetWindowThreadProcessId(hwnd, None);
+        let self_thread = GetCurrentThreadId();
+        let attached = target_thread != 0
+            && target_thread != self_thread
+            && AttachThreadInput(self_thread, target_thread, true).as_bool();
+        let activated = SetForegroundWindow(hwnd).as_bool();
+        if attached {
+            let _ = AttachThreadInput(self_thread, target_thread, false);
+        }
+        if !activated {
+            SwitchToThisWindow(hwnd, true);
         }
     }
 }

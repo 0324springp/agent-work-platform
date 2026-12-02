@@ -4,7 +4,7 @@
   "kind": "gui",
   "control": "window",
   "description": "桌面 IDE。会话格式待嗅探（%APPDATA%/Qoder），先提供 L1 监护",
-  "executables": [],
+  "executables": ["Qoder.exe", "Qoder CN.exe"],
   "versionArgs": [],
   "spawn": {
     "args": [

@@ -47,9 +47,11 @@ function AgentPickList({
 }
 
 export function Sidebar({
+  width,
   onOpenDoctor,
   onOpenSettings
 }: {
+  width: number
   onOpenDoctor: () => void
   onOpenSettings: () => void
 }) {
@@ -70,7 +72,10 @@ export function Sidebar({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
 
   return (
-    <aside className="flex w-[268px] shrink-0 flex-col border-r border-[#1b2230] bg-[#0e1219]">
+    <aside
+      style={{ width }}
+      className="flex shrink-0 flex-col border-r border-[#1b2230] bg-[#0e1219]"
+    >
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[#1b2230] px-3">
         <div className="grid size-5 place-items-center rounded bg-gradient-to-br from-[#3b82f6] to-[#8b5cf6] text-[10px] font-bold text-white">
           A

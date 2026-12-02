@@ -32,7 +32,7 @@ function Row({ label, value, mono }: { label: string; value: string; mono?: bool
   )
 }
 
-export function Inspector({ session }: { session: SessionRecord }) {
+export function Inspector({ session, width }: { session: SessionRecord; width: number }) {
   const { agents, workspaces, stopSession, restartSession, removeSession, focusWindow } = useApp()
   const agent = findAgent(agents, session.agentId)
   const workspace = findWorkspace(workspaces, session.workspaceId)
@@ -44,7 +44,10 @@ export function Inspector({ session }: { session: SessionRecord }) {
   }
 
   return (
-    <aside className="flex w-[292px] shrink-0 flex-col border-l border-[#1b2230] bg-[#0e1219]">
+    <aside
+      style={{ width }}
+      className="flex shrink-0 flex-col border-l border-[#1b2230] bg-[#0e1219]"
+    >
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-[#1b2230] px-3">
         <span className="text-[12px] font-medium text-slate-300">会话详情</span>
         <span className="flex items-center gap-1.5 text-[11px] text-slate-400">

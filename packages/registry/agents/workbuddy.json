@@ -4,9 +4,16 @@
   "kind": "gui",
   "control": "window",
   "description": "腾讯系桌面应用。改动快照/产物索引在 ~/.workbuddy，支持 L2 只读缩略图",
-  "executables": [],
+  "executables": ["WorkBuddy.exe", "workbuddy.exe"],
   "versionArgs": [],
-  "spawn": { "args": [], "env": {} },
+  "spawn": {
+    "args": [
+      "--disable-direct-composition",
+      "--disable-features=CalculateNativeWinOcclusion",
+      "--disable-backgrounding-occluded-windows"
+    ],
+    "env": {}
+  },
   "capabilities": ["window", "history-dir", "changeset"],
   "discover": [
     {

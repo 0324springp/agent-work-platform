@@ -133,12 +133,33 @@ fn build_command_line(exe: &str, args: &[String]) -> Vec<u16> {
     wide_null(&line)
 }
 
-/// 合并当前进程环境变量，构造 CREATE_UNICODE_ENVIRONMENT 需要的块
-fn build_env_block(overrides: Option<&HashMap<String, String>>) -> Option<Vec<u16>> {
-    let overrides = overrides?;
-    let mut vars: HashMap<String, String> = std::env::vars().collect();
-    for (key, value) in overrides {
-        vars.insert(key.clone(), value.clone());
+/// 工作台自身处于开发模式（electron-vite dev）时才会设置的变量，
+/// 不能泄漏给被启动的 GUI Agent：
+/// Qoder / WorkBuddy 等同样是 electron-vite 应用，看到 ELECTRON_RENDERER_URL
+/// 就会去加载工作台的开发服务器而不是自带前端，加载失败后渲染进程崩溃，
+/// 窗口只剩黑屏（DWM 缩略图和嵌入也是同一块黑帧）。
+fn is_dev_only_var(key: &str) -> bool {
+    matches!(
+        key.to_ascii_uppercase().as_str(),
+        "ELECTRON_RENDERER_URL"
+            | "VITE_DEV_SERVER_URL"
+            | "NODE_ENV_ELECTRON_VITE"
+            | "ELECTRON_EXEC_PATH"
+            | "ELECTRON_CLI_ARGS"
+            | "ELECTRON_MAJOR_VER"
+    )
+}
+
+/// 合并当前进程环境变量，构造 CREATE_UNICODE_ENVIRONMENT 需要的块。
+/// 继承来的开发期变量会被过滤掉；显式传入的 overrides 视为调用方有意为之，原样保留。
+fn build_env_block(overrides: Option<&HashMap<String, String>>) -> Vec<u16> {
+    let mut vars: HashMap<String, String> = std::env::vars()
+        .filter(|(key, _)| !is_dev_only_var(key))
+        .collect();
+    if let Some(overrides) = overrides {
+        for (key, value) in overrides {
+            vars.insert(key.clone(), value.clone());
+        }
     }
     let mut pairs: Vec<(String, String)> = vars.into_iter().collect();
     pairs.sort_by(|a, b| a.0.to_uppercase().cmp(&b.0.to_uppercase()));
@@ -151,7 +172,7 @@ fn build_env_block(overrides: Option<&HashMap<String, String>>) -> Option<Vec<u1
     }
     // 末尾需要额外的 NUL
     block.push(0);
-    Some(block)
+    block
 }
 
 fn create_kill_on_close_job() -> Result<SafeHandle> {
@@ -188,7 +209,7 @@ pub fn launch(params: LaunchParams) -> Result<Value> {
             None,
             false,
             CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
-            env_block.as_ref().map(|block| block.as_ptr() as *const c_void),
+            Some(env_block.as_ptr() as *const c_void),
             cwd_wide
                 .as_ref()
                 .map(|cwd| PCWSTR(cwd.as_ptr()))

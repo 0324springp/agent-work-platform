@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { DEFAULT_TERMINAL_PREFS } from '@awp/core'
 import { useApp } from './store'
 import { Sidebar } from './components/Sidebar'
@@ -6,6 +6,7 @@ import { TabBar } from './components/TabBar'
 import { TerminalPane } from './components/TerminalPane'
 import { WindowPane } from './components/WindowPane'
 import { Inspector } from './components/Inspector'
+import { ResizeHandle } from './components/ResizeHandle'
 import { AgentDoctor } from './components/AgentDoctor'
 import { SettingsPanel } from './components/SettingsPanel'
 import { HistoryView } from './components/HistoryView'
@@ -62,6 +63,38 @@ function EmptyState() {
   )
 }
 
+const SIDEBAR_DEFAULT = 268
+const INSPECTOR_DEFAULT = 292
+const SIDEBAR_MIN = 180
+const INSPECTOR_MIN = 200
+const CENTER_MIN = 320
+const HANDLE_WIDTH = 10
+const LAYOUT_KEY = 'awp.layout'
+
+type PaneLayout = { sidebar: number; inspector: number }
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), Math.max(min, max))
+}
+
+function readLayout(): PaneLayout {
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_KEY)
+    if (!raw) return { sidebar: SIDEBAR_DEFAULT, inspector: INSPECTOR_DEFAULT }
+    const parsed = JSON.parse(raw) as Partial<PaneLayout>
+    return {
+      sidebar: Number.isFinite(parsed.sidebar)
+        ? Number(parsed.sidebar)
+        : SIDEBAR_DEFAULT,
+      inspector: Number.isFinite(parsed.inspector)
+        ? Number(parsed.inspector)
+        : INSPECTOR_DEFAULT
+    }
+  } catch {
+    return { sidebar: SIDEBAR_DEFAULT, inspector: INSPECTOR_DEFAULT }
+  }
+}
+
 export default function App() {
   const {
     init,
@@ -79,6 +112,69 @@ export default function App() {
   const [doctor, setDoctor] = useState(false)
   const [settings, setSettings] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
+  const [layout, setLayout] = useState<PaneLayout>(readLayout)
+
+  // 宽度变化持久化；拖动过程中会频繁写入，用 localStorage 足够轻量
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
+    } catch {
+      /* 存储不可用时忽略，布局仅本次会话有效 */
+    }
+  }, [layout])
+
+  // 窗口本身缩小时，保证中间区仍有 CENTER_MIN，避免侧栏把内容区挤没。
+  // 空间不足时按两侧栏「超出最小值的部分」等比回收，而不是只压一侧。
+  useEffect(() => {
+    const reflow = (): void => {
+      const available = window.innerWidth - 2 * HANDLE_WIDTH
+      const maxTotal = available - CENTER_MIN
+      setLayout((prev) => {
+        let sidebar = Math.max(SIDEBAR_MIN, prev.sidebar)
+        let inspector = Math.max(INSPECTOR_MIN, prev.inspector)
+        const total = sidebar + inspector
+        if (total > maxTotal) {
+          const excess = total - maxTotal
+          const reducibleSidebar = sidebar - SIDEBAR_MIN
+          const reducibleInspector = inspector - INSPECTOR_MIN
+          const reducibleTotal = reducibleSidebar + reducibleInspector
+          if (reducibleTotal > 0) {
+            sidebar = Math.round(SIDEBAR_MIN + reducibleSidebar - (excess * reducibleSidebar) / reducibleTotal)
+            inspector = Math.round(INSPECTOR_MIN + reducibleInspector - (excess * reducibleInspector) / reducibleTotal)
+            // 四舍五入可能多留 1px，从较宽的一侧补扣，确保中间区不被吃掉
+            const diff = sidebar + inspector - maxTotal
+            if (diff > 0) {
+              if (sidebar >= inspector) sidebar = Math.max(SIDEBAR_MIN, sidebar - diff)
+              else inspector = Math.max(INSPECTOR_MIN, inspector - diff)
+            }
+          }
+        }
+        return sidebar === prev.sidebar && inspector === prev.inspector
+          ? prev
+          : { sidebar, inspector }
+      })
+    }
+    window.addEventListener('resize', reflow)
+    reflow()
+    return () => window.removeEventListener('resize', reflow)
+  }, [])
+
+  const resizeSidebar = useCallback((delta: number) => {
+    setLayout((prev) => {
+      const max = window.innerWidth - 2 * HANDLE_WIDTH - prev.inspector - CENTER_MIN
+      const sidebar = clamp(prev.sidebar + delta, SIDEBAR_MIN, max)
+      return sidebar === prev.sidebar ? prev : { ...prev, sidebar }
+    })
+  }, [])
+
+  const resizeInspector = useCallback((delta: number) => {
+    setLayout((prev) => {
+      // 右侧栏向左边界拖动时 delta < 0，栏宽应变大，故取反
+      const max = window.innerWidth - 2 * HANDLE_WIDTH - prev.sidebar - CENTER_MIN
+      const inspector = clamp(prev.inspector - delta, INSPECTOR_MIN, max)
+      return inspector === prev.inspector ? prev : { ...prev, inspector }
+    })
+  }, [])
 
   useEffect(() => {
     void init()
@@ -126,7 +222,12 @@ export default function App() {
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#0b0e14]">
-      <Sidebar onOpenDoctor={() => setDoctor(true)} onOpenSettings={() => setSettings(true)} />
+      <Sidebar
+        width={layout.sidebar}
+        onOpenDoctor={() => setDoctor(true)}
+        onOpenSettings={() => setSettings(true)}
+      />
+      <ResizeHandle onResize={resizeSidebar} label="调整左侧栏宽度" />
 
       <main className="flex min-w-0 flex-1 flex-col">
         {/* 保持挂载、用 CSS 隐藏：切到历史/活动/审阅时不能卸载窗口面板，
@@ -152,7 +253,12 @@ export default function App() {
         {view === 'review' && <ReviewView />}
       </main>
 
-      {view === 'workspace' && activeSession && <Inspector session={activeSession} />}
+      {view === 'workspace' && activeSession && (
+        <>
+          <ResizeHandle onResize={resizeInspector} label="调整右侧栏宽度" />
+          <Inspector session={activeSession} width={layout.inspector} />
+        </>
+      )}
 
       {doctor && <AgentDoctor onClose={() => setDoctor(false)} />}
       {settings && <SettingsPanel onClose={() => setSettings(false)} />}

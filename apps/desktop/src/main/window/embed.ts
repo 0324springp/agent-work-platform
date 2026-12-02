@@ -11,6 +11,8 @@ import { thumbnailManager } from './thumbnail'
 
 const log = createLogger('embed')
 const HEALTH_INTERVAL = 2000
+/** 子窗口嵌入后复查 DComp 的延迟：给 Chromium 合成器留出初始化时间 */
+const DCOMP_RECHECK_DELAY = 900
 /** WS_EX_NOREDIRECTIONBITMAP：DirectComposition 窗口，SetParent 子窗口会黑屏 */
 const WS_EX_NOREDIRECTIONBITMAP = 0x0020_0000
 
@@ -122,6 +124,9 @@ class EmbedManager {
     }
     this.bindings.set(session.id, binding)
     this.startHealthCheck()
+    // 子窗口嵌入可能踩到 DComp 判定时序坑：窗口刚起来时还没有 WS_EX_NOREDIRECTIONBITMAP，
+    // 被误判成 child 后 SetParent 会黑屏。延迟复查一次，若已变成 DComp 则改走浮层嵌入。
+    if (binding.kind === 'child') this.scheduleDcompRecheck(binding)
     // attach 会强制显示窗口；如果渲染层已经切走，立刻隐藏，但保留嵌入关系
     if (!binding.active) await this.setBindingVisible(binding, false)
     if (binding.kind === 'overlay') {
@@ -190,6 +195,49 @@ class EmbedManager {
       kind,
       original
     }
+  }
+
+  /**
+   * 延迟复查 child 嵌入目标的 DComp 标志。
+   * Chromium 窗口刚创建时合成器尚未初始化，exstyle 可能还没带上
+   * WS_EX_NOREDIRECTIONBITMAP，导致首次被误判为 child（SetParent 后黑屏）。
+   * 这里等窗口稳定后再读一次：若确为 DComp、且当前绑定仍是同一 hwnd 的 child，
+   * 就先还原 child 再重新嵌入，让判定落到 overlay 路径（不黑屏）。
+   */
+  private scheduleDcompRecheck(binding: EmbedBinding): void {
+    setTimeout(() => {
+      const current = this.bindings.get(binding.sessionId)
+      // 绑定已被替换 / 解绑 / 已切成浮层：不再干预
+      if (!current || current !== binding || current.kind !== 'child') return
+      if (current.targetHwnd !== binding.targetHwnd) return
+      void (async () => {
+        const info = await bridge.windowInfo(binding.targetHwnd)
+        if (!info || info.exists === false) return
+        const dcomp = ((info.exstyle ?? 0) & WS_EX_NOREDIRECTIONBITMAP) !== 0
+        if (!dcomp) return
+        // 二次确认绑定未被用户操作改动，避免与手动切换打架
+        if (this.bindings.get(binding.sessionId) !== binding || binding.kind !== 'child') return
+        log.info('child 嵌入复查发现 DComp 窗口，改走浮层嵌入', {
+          sessionId: binding.sessionId,
+          hwnd: binding.targetHwnd,
+          exstyle: `0x${(info.exstyle ?? 0).toString(16)}`
+        })
+        // detach 会清掉 requested，先记住渲染层当前是否仍希望显示
+        const wasActive = this.requested.get(binding.sessionId) ?? binding.active
+        const rect = binding.rect
+        const pid = binding.pid
+        const hwnd = binding.targetHwnd
+        await this.detach(binding.sessionId)
+        const next = await this.attachBinding(binding.sessionId, pid, hwnd, rect, wasActive)
+        if (next) {
+          this.bindings.set(binding.sessionId, next)
+          // 恢复渲染层的可见意图：查询期间用户可能已切走会话
+          const requested = this.requested.get(binding.sessionId) ?? wasActive
+          await this.setBindingVisible(next, requested)
+          if (next.kind === 'overlay') broadcastEmbedHint(binding.sessionId, 'overlay-dcomp')
+        }
+      })()
+    }, DCOMP_RECHECK_DELAY).unref?.()
   }
 
   private async applyBounds(binding: EmbedBinding): Promise<boolean> {
