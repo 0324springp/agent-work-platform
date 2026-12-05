@@ -6,6 +6,9 @@ import workbuddy from '../agents/workbuddy.json'
 import qoder from '../agents/qoder.json'
 import dsh from '../agents/dsh.json'
 import zcode from '../agents/zcode.json'
+import claudeCode from '../agents/claude-code.json'
+import gemini from '../agents/gemini.json'
+import copilot from '../agents/copilot.json'
 
 const sources: Array<{ id: string; raw: unknown }> = [
   { id: 'pi', raw: pi },
@@ -14,7 +17,10 @@ const sources: Array<{ id: string; raw: unknown }> = [
   { id: 'workbuddy', raw: workbuddy },
   { id: 'qoder', raw: qoder },
   { id: 'dsh', raw: dsh },
-  { id: 'zcode', raw: zcode }
+  { id: 'zcode', raw: zcode },
+  { id: 'claude-code', raw: claudeCode },
+  { id: 'gemini', raw: gemini },
+  { id: 'copilot', raw: copilot }
 ]
 
 function parseManifest(id: string, raw: unknown): AgentManifest {

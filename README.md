@@ -4,7 +4,7 @@
 
 支持两类 Agent：
 
-- **CLI Agent**（pi / Codex / OpenCode）→ 内嵌终端 + 结构化 Transcript
+- **CLI Agent**（pi / Codex / OpenCode / Claude Code / Gemini CLI / Copilot CLI）→ 内嵌终端 + 结构化 Transcript
 - **GUI Agent**（WorkBuddy / Qoder / deepseekHarness / ZCode）→ 进程监护 + 窗口缩略图 / 实验嵌入 + 历史归档
 
 整个应用是**纯本地**的 Windows 桌面程序——没有服务端、没有账号、没有遥测，会话归档、全文检索、Diff 审阅都在你自己机器上完成，数据目录固定在 `%APPDATA%/AgentWorkPlatform/data`。各 Agent 自身的联网行为由它们自己负责，工作台不代理、不上传（详见 [隐私说明](PRIVACY.md)）。
@@ -12,7 +12,7 @@
 ## 特性
 
 - **统一会话**：CLI Agent 走内嵌终端，GUI Agent 由 Rust 原生助手监护进程与窗口，状态集中可见
-- **统一归档**：7 类 Agent 的历史会话解析成统一事件，SQLite FTS5 全文检索，原始字节流可回放
+- **统一归档**：10 类 Agent 的历史会话解析成统一事件，SQLite FTS5 全文检索，原始字节流可回放
 - **统一审阅**：用 Git 隐藏 ref 记录基线，按文件 / hunk 接受或回滚改动，审阅队列串起多轮会话
 - **本地优先**：无后端、无账号、无遥测，归档数据不离开本机
 
@@ -24,7 +24,7 @@
 |---|---|---|
 | M0 | 骨架、IPC、SQLite、日志 | ✅ 完成 |
 | M1 | CLI Agent 接入、内嵌终端、回放 | ✅ 完成（Job Object 由 M3 bridge 接替） |
-| M2 | 历史归档、嗅探器、全文搜索 | ✅ 完成（7 类 Agent 已导入，含 OpenCode / ZCode SQLite；DB v8 索引优化） |
+| M2 | 历史归档、嗅探器、全文搜索 | ✅ 完成（10 类 Agent 已导入，含 OpenCode / ZCode SQLite；DB v8 索引优化） |
 | M3 | GUI 监护、DWM 缩略图、窗口嵌入 | 🟡 L1/L2 完成 + L3 实验（嵌入与键盘已可用，验收中） |
 | M4 | 统一 Diff 审阅 | 🟡 核心完成（Git / 本轮文件双标签、hunk 接受回滚、审阅队列） |
 | M5 | 并行编排 | ⬜ 待开始 |
@@ -38,9 +38,10 @@
 - [设计方案](docs/PLAN.md) — 定位、决策、架构、数据模型
 - [路线图](docs/ROADMAP.md) — 里程碑与验收标准
 - Agent 适配笔记：[pi](docs/adapters/pi.md) · [Codex](docs/adapters/codex.md) ·
-  [OpenCode](docs/adapters/opencode.md) · [WorkBuddy](docs/adapters/workbuddy.md) ·
-  [Qoder](docs/adapters/qoder.md) · [dsh](docs/adapters/dsh.md) ·
-  [ZCode](docs/adapters/zcode.md)
+  [OpenCode](docs/adapters/opencode.md) · [Claude Code](docs/adapters/claude-code.md) ·
+  [Gemini CLI](docs/adapters/gemini.md) · [Copilot CLI](docs/adapters/copilot.md) ·
+  [WorkBuddy](docs/adapters/workbuddy.md) · [Qoder](docs/adapters/qoder.md) ·
+  [dsh](docs/adapters/dsh.md) · [ZCode](docs/adapters/zcode.md)
 - 待办与问题跟踪走 GitHub Issues / Projects（维护者内部清单不随仓库发布）
 
 ## 快速开始

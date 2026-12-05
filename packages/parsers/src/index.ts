@@ -4,9 +4,21 @@ import { codexParser } from './codex'
 import { dshParser } from './dsh'
 import { workbuddyParser } from './workbuddy'
 import { qoderParser } from './qoder'
+import { claudeCodeParser } from './claude-code'
+import { geminiParser } from './gemini'
+import { copilotParser } from './copilot'
 
 export * from './types'
-export { piParser, codexParser, dshParser, workbuddyParser, qoderParser }
+export {
+  piParser,
+  codexParser,
+  dshParser,
+  workbuddyParser,
+  qoderParser,
+  claudeCodeParser,
+  geminiParser,
+  copilotParser
+}
 
 const registry = new Map<string, SessionParser>()
 
@@ -37,6 +49,15 @@ export function sniffParser(
   return best
 }
 
-for (const parser of [piParser, codexParser, dshParser, workbuddyParser, qoderParser]) {
+for (const parser of [
+  piParser,
+  codexParser,
+  dshParser,
+  workbuddyParser,
+  qoderParser,
+  claudeCodeParser,
+  geminiParser,
+  copilotParser
+]) {
   registerParser(parser)
 }

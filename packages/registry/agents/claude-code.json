@@ -1,0 +1,26 @@
+{
+  "id": "claude-code",
+  "name": "Claude Code CLI",
+  "kind": "cli",
+  "control": "pty",
+  "description": "Anthropic Claude Code CLI，历史在 ~/.claude/projects（按项目分目录的 JSONL）",
+  "executables": ["claude"],
+  "versionArgs": ["--version"],
+  "spawn": { "args": [], "env": {} },
+  "capabilities": ["pty", "history-jsonl"],
+  "discover": [
+    {
+      "globs": ["%USERPROFILE%/.claude/projects/**/*.jsonl"],
+      "parser": "claude-code"
+    }
+  ],
+  "home": ["%USERPROFILE%/.claude"],
+  "installHints": {
+    "appDataDirs": ["%APPDATA%/npm"],
+    "registryNames": [],
+    "appPaths": [
+      "%APPDATA%/npm/claude.cmd",
+      "%USERPROFILE%/.local/bin/claude.exe"
+    ]
+  }
+}

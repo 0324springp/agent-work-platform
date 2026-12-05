@@ -24,7 +24,7 @@
 | 5 | GUI 默认 L1 监护 + L2 只读缩略图 | L3 `SetParent` 破坏 DPI/焦点/模态的风险高，仅作为实验开关，失败回退缩略图 |
 | 6 | 独立原生进程 `agent-bridge.exe` | 不走 N-API，Electron 升级不需重编，崩溃不带走主进程 |
 | 7 | 并行必须 worktree 隔离 | 多个 Agent 写同一目录必然互相破坏 |
-| 8 | 不接入 Claude Code | 本机未使用，减少一个 normalizer |
+| 8 | 主流 CLI Agent 全接入 | Claude Code / Gemini CLI / Copilot CLI 的会话文件格式各不相同，但都能落到同一套统一事件模型；每个 Agent 一个 normalizer 的成本可控 |
 
 ### GUI 整合三档
 
@@ -66,7 +66,7 @@ apps/desktop
  └─ renderer/   React + Vite + xterm.js
 packages/core       领域模型、Event Store、Session Store、调度
 packages/registry   Agent 注册表 + 声明式清单
-packages/adapters   每个 Agent 一个目录（claude 已排除）
+packages/adapters   每个 Agent 一个目录（解析器统一在 packages/parsers）
 packages/parsers    各家 output / 会话文件 → 统一事件
 packages/ui         共享组件（Transcript / Diff / TerminalTab）
 native/agent-bridge 原生助手（已定 Rust + windows crate，见 ROADMAP M3）
@@ -79,6 +79,9 @@ native/agent-bridge 原生助手（已定 Rust + windows crate，见 ROADMAP M3�
 | **pi** | cli | pty | xterm + Transcript | `~/.pi/agent/sessions/**/*.jsonl` | M1 / M2 |
 | **Codex** | cli | pty | xterm + Transcript | `~/.codex/sessions/**/rollout-*.jsonl` | M1 / M2 |
 | **OpenCode** | cli | pty + sdk | xterm / 结构化 | SDK server | M1 / M2 |
+| **Claude Code** | cli | pty | xterm + Transcript | `~/.claude/projects/**/*.jsonl` | M1 / M2 |
+| **Gemini CLI** | cli | pty | xterm + Transcript | `~/.gemini/tmp/*/chats/*.jsonl` | M1 / M2 |
+| **Copilot CLI** | cli | pty | xterm + Transcript | `~/.copilot/session-state/*/events.jsonl` | M1 / M2 |
 | **deepseekHarness (dsh)** | gui | window | 缩略图卡片 | `~/.dsh/sessions/**`（疑与 pi 同源） | M3 / M2 |
 | **WorkBuddy** | gui | window | 缩略图卡片 | `~/.workbuddy/workspace/sessions/**` + `changes-index` | M3 / M2 |
 | **Qoder** | gui | window | 缩略图卡片 | `%APPDATA%\Qoder`（格式待嗅探） | M3 / M2 |
