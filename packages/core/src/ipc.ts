@@ -38,6 +38,10 @@ export const IPC = {
 
   settingsGetTerminal: 'settings:get-terminal',
   settingsSetTerminal: 'settings:set-terminal',
+  settingsGetAppearance: 'settings:get-appearance',
+  settingsSetAppearance: 'settings:set-appearance',
+  settingsGetLaunchAtLogin: 'settings:get-launch-at-login',
+  settingsSetLaunchAtLogin: 'settings:set-launch-at-login',
 
   archiveImport: 'archive:import',
   archiveStatus: 'archive:status',
@@ -58,6 +62,7 @@ export const IPC = {
   changesAcceptHunk: 'changes:accept-hunk',
   changesRevertHunk: 'changes:revert-hunk',
 
+  gitRepos: 'git:repos',
   gitStatus: 'git:status',
   gitDiff: 'git:diff',
   gitCommit: 'git:commit',
@@ -123,6 +128,10 @@ export const terminalPrefsSchema = z.object({
   cursorBlink: z.boolean()
 })
 
+export const appearanceModeSchema = z.enum(['system', 'light', 'dark'])
+
+export const launchAtLoginSchema = z.boolean()
+
 export const transcriptSchema = z.object({
   sessionId: idSchema,
   text: z.string().max(4_000_000),
@@ -180,15 +189,16 @@ export const changeHunkSchema = z.object({
   hunkIndex: z.number().int().min(0)
 })
 
-export const gitCwdSchema = z.object({ cwd: z.string().min(1) })
+/** 仓库只接受主进程派生的 id，渲染层无法指定任意磁盘路径 */
+export const gitRepoSchema = z.object({ repoId: z.string().min(1) })
 
 export const gitDiffSchema = z.object({
-  cwd: z.string().min(1),
+  repoId: z.string().min(1),
   path: z.string().min(1)
 })
 
 export const gitCommitSchema = z.object({
-  cwd: z.string().min(1),
+  repoId: z.string().min(1),
   message: z.string().trim().min(1).max(2000)
 })
 

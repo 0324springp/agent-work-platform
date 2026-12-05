@@ -212,7 +212,7 @@ pub fn attach(params: AttachParams) -> Result<Value> {
     if parent.0.is_null() || target.0.is_null() {
         return Err(anyhow!("parentHwnd / targetHwnd invalid"));
     }
-    let mut map = overlays().lock().unwrap();
+    let mut map = overlays().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(state) = map.get(&(params.target_hwnd as isize)) {
         let info = info_of(state);
         drop(map);
@@ -299,7 +299,7 @@ pub fn attach(params: AttachParams) -> Result<Value> {
 
 pub fn set_bounds(params: BoundsParams) -> Result<Value> {
     let parent_owner = {
-        let map = overlays().lock().unwrap();
+        let map = overlays().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if !map.contains_key(&(params.target_hwnd as isize)) {
             return Err(anyhow!("window is not overlay-embedded"));
         }
@@ -319,7 +319,7 @@ pub fn set_bounds(params: BoundsParams) -> Result<Value> {
 pub fn set_visible(params: VisibleParams) -> Result<Value> {
     if !overlays()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .contains_key(&(params.target_hwnd as isize))
     {
         return Ok(json!({ "ok": false, "reason": "not-overlay" }));
@@ -338,7 +338,7 @@ pub fn set_visible(params: VisibleParams) -> Result<Value> {
 pub fn raise(params: RaiseParams) -> Result<Value> {
     if !overlays()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .contains_key(&(params.target_hwnd as isize))
     {
         return Ok(json!({ "ok": false, "reason": "not-overlay" }));
@@ -398,7 +398,7 @@ fn restore_window(
 }
 
 pub fn detach(params: TargetParams) -> Result<Value> {
-    let state = overlays().lock().unwrap().remove(&(params.target_hwnd as isize));
+    let state = overlays().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&(params.target_hwnd as isize));
     let Some(state) = state else {
         return Ok(json!({ "ok": false, "reason": "not-overlay" }));
     };
@@ -420,7 +420,7 @@ pub fn restore(params: RestoreParams) -> Result<Value> {
     }
     overlays()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .remove(&(params.target_hwnd as isize));
     restore_window(
         target,

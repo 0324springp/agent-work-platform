@@ -4,6 +4,7 @@ import { closeDb, openDb } from './db'
 import { reconcileRunningSessions, listSessions } from './db/repositories'
 import { registerIpc } from './ipc'
 import { createLogger } from './logger'
+import { syncLaunchAtLogin, applyNativeTheme, windowBackgroundColor } from './preferences'
 import { ptyManager } from './pty/manager'
 import { windowSessionManager } from './window/manager'
 import { thumbnailManager } from './window/thumbnail'
@@ -37,7 +38,7 @@ function createWindow(): void {
     minHeight: 600,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: '#0b0e14',
+    backgroundColor: windowBackgroundColor(),
     title: 'AgentWorkPlatform',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -106,8 +107,11 @@ if (!gotLock) {
       void startInstallDiscovery().then(() => invalidateAgentCache())
     }
     registerIpc()
+    applyNativeTheme()
     createWindow()
     log.info('应用启动', { version: app.getVersion() })
+    // 把持久化的开机自启偏好同步到系统登录项（含首次运行的默认值）
+    syncLaunchAtLogin()
     startMaintenance()
     // 后台归档：不阻塞窗口显示
     void startArchiveService()

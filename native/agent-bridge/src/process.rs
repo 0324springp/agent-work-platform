@@ -27,11 +27,23 @@ use crate::wide::{wide, wide_null};
 const STILL_ACTIVE: u32 = 259;
 const MAX_JOB_PIDS: usize = 1024;
 
+/// 读缓冲区里的 u32；越界返回 None，不 panic。
+fn read_u32(buffer: &[u8], offset: usize) -> Option<u32> {
+    let bytes = buffer.get(offset..offset + size_of::<u32>())?;
+    Some(u32::from_ne_bytes(bytes.try_into().ok()?))
+}
+
+/// 读缓冲区里的 usize；越界返回 None，不 panic。
+fn read_usize(buffer: &[u8], offset: usize) -> Option<usize> {
+    let bytes = buffer.get(offset..offset + size_of::<usize>())?;
+    Some(usize::from_ne_bytes(bytes.try_into().ok()?))
+}
+
 /// 返回 Job Object 里的全部进程；没有 Job 时返回根 PID。
 /// GUI 应用常有 launcher → 真正窗口进程的层级，必须按 Job 查而不是只看根 PID。
 pub fn job_process_ids(root_pid: u32) -> Vec<u32> {
     let job = {
-        let state = state().lock().unwrap();
+        let state = state().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         state.jobs.get(&root_pid).map(|job| job.0)
     };
     let Some(job) = job else {
@@ -54,8 +66,8 @@ pub fn job_process_ids(root_pid: u32) -> Vec<u32> {
         return vec![root_pid];
     }
 
-    let assigned = u32::from_ne_bytes(buffer[0..4].try_into().unwrap());
-    let count = u32::from_ne_bytes(buffer[4..8].try_into().unwrap());
+    let assigned = read_u32(&buffer, 0).unwrap_or(0);
+    let count = read_u32(&buffer, 4).unwrap_or(0);
     let _ = assigned;
     let count = count.min(MAX_JOB_PIDS as u32) as usize;
     if count == 0 {
@@ -65,9 +77,7 @@ pub fn job_process_ids(root_pid: u32) -> Vec<u32> {
     let mut result = Vec::with_capacity(count);
     for index in 0..count {
         let offset = 8 + index * size_of::<usize>();
-        let value = usize::from_ne_bytes(
-            buffer[offset..offset + size_of::<usize>()].try_into().unwrap(),
-        );
+        let value = read_usize(&buffer, offset).unwrap_or(0);
         if value != 0 {
             result.push(value as u32);
         }
@@ -254,7 +264,7 @@ pub fn launch(params: LaunchParams) -> Result<Value> {
     }
 
     let pid = process_info.dwProcessId;
-    state().lock().unwrap().jobs.insert(pid, job);
+    state().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).jobs.insert(pid, job);
     Ok(json!({ "pid": pid }))
 }
 
@@ -262,7 +272,7 @@ pub fn launch(params: LaunchParams) -> Result<Value> {
 /// 之后 proc.killTree 可以一次性收掉整棵进程树，不再依赖 PID 快照。
 pub fn attach(params: PidParams) -> Result<Value> {
     {
-        let state = state().lock().unwrap();
+        let state = state().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if state.jobs.contains_key(&params.pid) {
             return Ok(json!({ "ok": true, "alreadyAttached": true }));
         }
@@ -291,14 +301,14 @@ pub fn attach(params: PidParams) -> Result<Value> {
             ));
         }
         let _ = CloseHandle(process);
-        state().lock().unwrap().jobs.insert(params.pid, job);
+        state().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).jobs.insert(params.pid, job);
     }
 
     Ok(json!({ "ok": true }))
 }
 
 pub fn kill_tree(params: PidParams) -> Result<Value> {
-    let job = state().lock().unwrap().jobs.remove(&params.pid);
+    let job = state().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).jobs.remove(&params.pid);
     if let Some(job) = job {
         unsafe {
             let _ = TerminateJobObject(job.0, 1);
@@ -328,7 +338,7 @@ pub fn kill_tree(params: PidParams) -> Result<Value> {
 }
 
 pub fn release(params: PidParams) -> Result<Value> {
-    let job = state().lock().unwrap().jobs.remove(&params.pid);
+    let job = state().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).jobs.remove(&params.pid);
     if let Some(job) = job {
         // KILL_ON_JOB_CLOSE 会随句柄关闭终止进程，所以 release 只应在
         // 确实希望结束进程树时调用；正常退出时由 Agent 自己结束后再关闭句柄。
@@ -393,18 +403,24 @@ pub fn state_info(params: PidParams) -> Result<Value> {
     }))
 }
 
+/// proc.wait 的默认超时：没有显式传 timeoutMs 时也必须有上限，
+/// 否则一次调用会永久占住那条管道连接（管道是串行处理的）。
+const DEFAULT_WAIT_TIMEOUT_MS: u64 = 60_000;
+const MAX_WAIT_TIMEOUT_MS: u64 = 10 * 60 * 1000;
+
 /// 等待进程退出（给 proc.wait 使用）
 pub fn wait(params: PidParams, timeout_ms: Option<u64>) -> Result<Value> {
-    let deadline = timeout_ms.map(|ms| Instant::now() + Duration::from_millis(ms));
+    let timeout = timeout_ms
+        .unwrap_or(DEFAULT_WAIT_TIMEOUT_MS)
+        .min(MAX_WAIT_TIMEOUT_MS);
+    let deadline = Instant::now() + Duration::from_millis(timeout);
     loop {
         let info = state_info(PidParams { pid: params.pid })?;
         if info["alive"] == json!(false) {
             return Ok(info);
         }
-        if let Some(deadline) = deadline {
-            if Instant::now() >= deadline {
-                return Ok(json!({ "alive": true, "timedOut": true }));
-            }
+        if Instant::now() >= deadline {
+            return Ok(json!({ "alive": true, "timedOut": true }));
         }
         std::thread::sleep(Duration::from_millis(80));
     }

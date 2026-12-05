@@ -22,28 +22,28 @@ function compact(value: number): string {
 }
 
 const EVENT_STYLE: Record<string, { label: string; badge: string; border: string }> = {
-  message: { label: '消息', badge: 'bg-[#1b2536] text-slate-300', border: 'border-[#243044]' },
+  message: { label: '消息', badge: 'bg-[var(--bg-button)] text-slate-300', border: 'border-[var(--border-strong)]' },
   reasoning: {
     label: '推理',
-    badge: 'bg-[#241f33] text-violet-300',
-    border: 'border-[#2f2743]'
+    badge: 'bg-[var(--bg-violet-soft)] text-violet-300',
+    border: 'border-[var(--border-violet)]'
   },
   tool_call: {
     label: '工具调用',
-    badge: 'bg-[#2d2412] text-amber-300',
-    border: 'border-[#3a2f1b]'
+    badge: 'bg-[var(--bg-warning)] text-amber-300',
+    border: 'border-[var(--border-warning)]'
   },
   tool_result: {
     label: '工具结果',
-    badge: 'bg-[#12291f] text-emerald-300',
-    border: 'border-[#1b3a2b]'
+    badge: 'bg-[var(--bg-success)] text-emerald-300',
+    border: 'border-[var(--border-success)]'
   },
   file_edit: {
     label: '文件改动',
-    badge: 'bg-[#2a1d33] text-fuchsia-300',
-    border: 'border-[#3a2846]'
+    badge: 'bg-[var(--bg-fuchsia-soft)] text-fuchsia-300',
+    border: 'border-[var(--bg-fuchsia-hover)]'
   },
-  error: { label: '错误', badge: 'bg-[#3a1d24] text-rose-300', border: 'border-[#4a232c]' }
+  error: { label: '错误', badge: 'bg-[var(--bg-danger)] text-rose-300', border: 'border-[var(--bg-danger-hover)]' }
 }
 
 function roleLabel(role: string | null): string {
@@ -61,9 +61,9 @@ function EventRow({ event, highlight }: { event: ArchivedEvent; highlight: boole
     <div
       id={`event-${event.id}`}
       className={cn(
-        'rounded-lg border bg-[#0b0f16] px-3 py-2 transition-colors',
+        'rounded-lg border bg-[var(--bg-card)] px-3 py-2 transition-colors',
         style.border,
-        highlight && 'ring-1 ring-[#3b82f6]'
+        highlight && 'ring-1 ring-[var(--accent)]'
       )}
     >
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
@@ -113,15 +113,15 @@ function SessionRow({
       className={cn(
         'w-full rounded-md border px-2.5 py-2 text-left transition-colors',
         active
-          ? 'border-[#2f4d78] bg-[#182234]'
-          : 'border-transparent hover:border-[#1b2230] hover:bg-[#131a26]'
+          ? 'border-[var(--border-info)] bg-[var(--bg-selected)]'
+          : 'border-transparent hover:border-[var(--border-default)] hover:bg-[var(--bg-hover)]'
       )}
     >
       <div className="flex items-center gap-1.5">
         <span className="min-w-0 flex-1 truncate text-[12px] text-slate-200">
           {session.title}
         </span>
-        <span className="shrink-0 rounded bg-[#1b2333] px-1 py-0.5 text-[9.5px] text-slate-500">
+        <span className="shrink-0 rounded bg-[var(--bg-chip)] px-1 py-0.5 text-[9.5px] text-slate-500">
           {agentName}
         </span>
       </div>
@@ -243,8 +243,8 @@ export function HistoryView() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[#0b0e14]">
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-[#1b2230] px-4">
+    <div className="flex min-h-0 flex-1 flex-col bg-[var(--bg-app)]">
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-[var(--border-default)] px-4">
         <div>
           <div className="text-[13px] font-medium text-slate-200">历史归档</div>
           <div className="text-[10.5px] text-slate-500">
@@ -268,8 +268,8 @@ export function HistoryView() {
             className={cn(
               'rounded-md px-2.5 py-1 text-[11.5px] transition-colors',
               status?.running
-                ? 'cursor-wait bg-[#1b2536] text-slate-500'
-                : 'bg-[#2a4a7f] text-slate-100 hover:bg-[#335a97]'
+                ? 'cursor-wait bg-[var(--bg-button)] text-slate-500'
+                : 'bg-[var(--bg-primary)] text-white hover:bg-[var(--bg-primary-hover)]'
             )}
           >
             {status?.running ? '导入中…' : '扫描导入'}
@@ -278,18 +278,18 @@ export function HistoryView() {
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <div className="flex w-[300px] shrink-0 flex-col border-r border-[#1b2230]">
-          <div className="space-y-2 border-b border-[#1b2230] p-2.5">
+        <div className="flex w-[300px] shrink-0 flex-col border-r border-[var(--border-default)]">
+          <div className="space-y-2 border-b border-[var(--border-default)] p-2.5">
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="全文搜索：消息 / 工具输出…"
-              className="w-full rounded-md border border-[#243044] bg-[#0b0f16] px-2.5 py-1.5 text-[12px] text-slate-200 outline-none placeholder:text-slate-600 focus:border-[#3b82f6]"
+              className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[12px] text-slate-200 outline-none placeholder:text-slate-600 focus:border-[var(--accent)]"
             />
             <select
               value={agentFilter}
               onChange={(event) => setAgentFilter(event.target.value)}
-              className="w-full rounded-md border border-[#243044] bg-[#0b0f16] px-2 py-1 text-[11.5px] text-slate-300 outline-none focus:border-[#3b82f6]"
+              className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-2 py-1 text-[11.5px] text-slate-300 outline-none focus:border-[var(--accent)]"
             >
               <option value="">全部 Agent（{sessions.length}）</option>
               {agentIds.map((id) => (
@@ -320,7 +320,7 @@ export function HistoryView() {
                       setSelectedId(hit.sessionId)
                       setFocusEvent(hit.eventId)
                     }}
-                    className="mb-1 w-full rounded-md px-2.5 py-2 text-left hover:bg-[#131a26]"
+                    className="mb-1 w-full rounded-md px-2.5 py-2 text-left hover:bg-[var(--bg-hover)]"
                   >
                     <div className="flex items-center gap-1.5">
                       <span className="min-w-0 flex-1 truncate text-[11.5px] text-slate-200">
@@ -370,7 +370,7 @@ export function HistoryView() {
         <div className="flex min-w-0 flex-1 flex-col">
           {selected ? (
             <>
-              <div className="shrink-0 border-b border-[#1b2230] px-4 py-2.5">
+              <div className="shrink-0 border-b border-[var(--border-default)] px-4 py-2.5">
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-200">
                     {selected.title}
@@ -378,7 +378,7 @@ export function HistoryView() {
                   <button
                     type="button"
                     onClick={() => void onRemove()}
-                    className="rounded px-2 py-0.5 text-[10.5px] text-slate-600 hover:bg-[#3a1d24] hover:text-rose-300"
+                    className="rounded px-2 py-0.5 text-[10.5px] text-slate-600 hover:bg-[var(--bg-danger)] hover:text-rose-300"
                   >
                     移出归档
                   </button>

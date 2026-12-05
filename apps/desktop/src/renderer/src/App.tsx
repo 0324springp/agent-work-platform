@@ -13,6 +13,7 @@ import { HistoryView } from './components/HistoryView'
 import { ActivityView } from './components/ActivityView'
 import { ReviewView } from './components/ReviewView'
 import { QuickDispatch } from './components/QuickDispatch'
+import { applyTheme, watchSystemTheme } from './theme'
 
 function EmptyState() {
   const { workspaces, agents, addWorkspace } = useApp()
@@ -23,7 +24,7 @@ function EmptyState() {
   return (
     <div className="absolute inset-0 grid place-items-center px-8">
       <div className="max-w-[460px] text-center">
-        <div className="mx-auto mb-4 grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-[#3b82f6] to-[#8b5cf6] text-lg font-bold text-white">
+        <div className="mx-auto mb-4 grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-[var(--accent)] to-[var(--accent-violet)] text-lg font-bold text-white">
           A
         </div>
         <h1 className="mb-1.5 text-[17px] font-medium text-slate-200">
@@ -40,8 +41,8 @@ function EmptyState() {
             '在工作区上点 “+”，选择一个 Agent 新建会话',
             '终端即刻启动，输出会自动落盘，重启后可回放'
           ].map((text, index) => (
-            <div key={text} className="flex items-center gap-3 rounded-lg border border-[#1b2230] bg-[#0e131b] px-3 py-2.5">
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#1b2536] text-[10.5px] text-slate-400">
+            <div key={text} className="flex items-center gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[var(--bg-button)] text-[10.5px] text-slate-400">
                 {index + 1}
               </span>
               <span className="text-[12px] text-slate-400">{text}</span>
@@ -53,7 +54,7 @@ function EmptyState() {
           <button
             type="button"
             onClick={() => void addWorkspace()}
-            className="rounded-lg bg-[#2a4a7f] px-5 py-2 text-[12.5px] text-slate-100 transition-colors hover:bg-[#335a97]"
+            className="rounded-lg bg-[var(--bg-primary)] px-5 py-2 text-[12.5px] text-white transition-colors hover:bg-[var(--bg-primary-hover)]"
           >
             添加工作区
           </button>
@@ -107,6 +108,7 @@ export default function App() {
     applySessionsChanged,
     terminalPrefs,
     setTerminalPrefs,
+    appearance,
     view
   } = useApp()
   const [doctor, setDoctor] = useState(false)
@@ -180,6 +182,15 @@ export default function App() {
     void init()
   }, [init])
 
+  // 「跟随系统」时实时响应系统深浅色切换
+  useEffect(() => {
+    if (appearance !== 'system') return undefined
+    return watchSystemTheme(() => {
+      const theme = applyTheme('system')
+      useApp.getState().setResolvedTheme(theme)
+    })
+  }, [appearance])
+
   // Ctrl+K 快速派发；Ctrl + = / - / 0 调整终端字号
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -221,7 +232,7 @@ export default function App() {
   const activeSession = sessions.find((s) => s.id === activeId) ?? null
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[#0b0e14]">
+    <div className="flex h-full w-full overflow-hidden bg-[var(--bg-app)]">
       <Sidebar
         width={layout.sidebar}
         onOpenDoctor={() => setDoctor(true)}
@@ -265,7 +276,7 @@ export default function App() {
       {quickOpen && <QuickDispatch onClose={() => setQuickOpen(false)} />}
 
       {error && (
-        <div className="fixed bottom-4 left-1/2 z-50 max-w-[640px] -translate-x-1/2 rounded-lg border border-[#5a2530] bg-[#2a1419] px-4 py-2.5 text-[12px] text-rose-200 shadow-xl">
+        <div className="fixed bottom-4 left-1/2 z-50 max-w-[640px] -translate-x-1/2 rounded-lg border border-[var(--border-danger)] bg-[var(--bg-danger-soft)] px-4 py-2.5 text-[12px] text-rose-200 shadow-xl">
           {error}
           <button
             type="button"

@@ -49,15 +49,37 @@ class BridgeClient {
   private nextId = 1
   private pending = new Map<number, Pending>()
   private starting: Promise<boolean> | null = null
-  private unavailable = false
+  /** 原生能力降级后的冷却截止时间；过了会自动再试，不再是永久失效 */
+  private unavailableUntil = 0
+  private static readonly RETRY_COOLDOWN = 30_000
 
   isAvailable(): boolean {
     return this.socket !== null && !this.socket.destroyed
   }
 
+  /** 原生能力当前是否处于降级冷却期 */
+  isUnavailable(): boolean {
+    return Date.now() < this.unavailableUntil
+  }
+
+  /** 手动解除降级（例如 bridge 被重新部署后立刻重试） */
+  resetUnavailable(): void {
+    this.unavailableUntil = 0
+  }
+
+  private markUnavailable(reason: string): void {
+    this.unavailableUntil = Date.now() + BridgeClient.RETRY_COOLDOWN
+    log.warn('原生能力暂时降级', { reason, retryInMs: BridgeClient.RETRY_COOLDOWN })
+  }
+
+  /** 心跳探测；bridge 不可用时返回 null，而不是抛未处理的拒绝 */
   async ping(): Promise<{ version: string; pid: number } | null> {
-    const result = await this.call<{ version: string; pid: number }>('ping')
-    return result
+    if (!(await this.ensureStarted())) return null
+    try {
+      return await this.call<{ version: string; pid: number }>('ping')
+    } catch {
+      return null
+    }
   }
 
   async procLaunch(params: {
@@ -389,7 +411,7 @@ class BridgeClient {
 
   private async ensureStarted(): Promise<boolean> {
     if (this.isAvailable()) return true
-    if (this.unavailable) return false
+    if (this.isUnavailable()) return false
     if (this.starting) return this.starting
 
     this.starting = this.start()
@@ -401,8 +423,7 @@ class BridgeClient {
   private async start(): Promise<boolean> {
     const exe = bridgePath()
     if (!exe) {
-      this.unavailable = true
-      log.warn('未找到 agent-bridge.exe，原生能力降级为 taskkill')
+      this.markUnavailable('未找到 agent-bridge.exe，原生能力降级为 taskkill')
       return false
     }
 
@@ -424,7 +445,7 @@ class BridgeClient {
     })
     child.on('error', (error) => {
       log.warn('agent-bridge 启动失败', { error: String(error) })
-      this.unavailable = true
+      this.markUnavailable('bridge 启动失败')
     })
 
     for (let attempt = 0; attempt < 50; attempt += 1) {
@@ -432,7 +453,7 @@ class BridgeClient {
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     log.warn('agent-bridge 连接超时')
-    this.unavailable = true
+    this.markUnavailable('bridge 连接超时')
     return false
   }
 

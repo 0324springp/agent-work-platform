@@ -106,6 +106,10 @@ export async function diffForFile(cwd: string, path: string): Promise<GitFileDif
   if (!repoRoot) throw new Error('当前目录不是 Git 仓库')
   const relativePath = path.replace(/\\/g, '/')
   const full = join(repoRoot, relativePath)
+  // 与 revertWorktreeFile 保持一致：不允许路径逃出仓库根
+  const normalizedRoot = repoRoot.replace(/\\/g, '/').toLowerCase()
+  const normalizedFull = full.replace(/\\/g, '/').toLowerCase()
+  if (!normalizedFull.startsWith(`${normalizedRoot}/`)) throw new Error('路径越界')
   const statusRaw = await git(repoRoot, ['status', '--porcelain=v1', '-z', '--', relativePath])
   const untracked = statusRaw.startsWith('??')
 

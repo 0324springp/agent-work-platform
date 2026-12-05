@@ -34,6 +34,7 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
 |---|---|
 | `pnpm dev` | 开发模式启动桌面应用 |
 | `pnpm typecheck` | 全 workspace 类型检查 |
+| `pnpm test` | 自动化测试（parser 归一化 / 迁移幂等 / trigram 检索边界） |
 | `pnpm build` | 构建桌面端（不编译 Rust bridge） |
 | `pnpm build:bridge` | 编译 `native/agent-bridge` |
 | `pnpm dist` | bridge + 桌面端 + NSIS 安装包，输出到 `release/` |
@@ -53,7 +54,10 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
 
 ## 改动红线
 
-这个项目**没有测试框架**，正确性靠「类型检查 + 构建 + 实机验收」兜底。以下模块改之前必须先跑一遍对应回归：
+这个项目原先没有测试框架，现在补上了第一批自动化测试：`packages/parsers` 的归一化、SQLite 迁移的幂等与自愈、
+trigram 检索的边界行为（`pnpm test`，零新增依赖，用 Node 内置的 `node:test` + `node:sqlite`）。
+
+窗口嵌入、Diff 审阅这类 GUI 行为仍然只能靠「类型检查 + 构建 + 实机验收」兜底，以下模块改之前必须先跑一遍对应回归：
 
 - **M3 窗口嵌入与键盘焦点** — `apps/desktop/src/main/window/`、`apps/desktop/src/main/bridge/`、`native/agent-bridge/`。
   改动后至少验证：Qoder / WorkBuddy 嵌入可见、点击后能输入、切换会话与视图、150% DPI 缩放、
@@ -61,6 +65,11 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
 - **M4 Diff 审阅** — `apps/desktop/src/main/changes/`、渲染层 `ReviewView.tsx`。
   改动后至少验证：基线生成、文件与 hunk 的接受 / 回滚、审阅队列、非 Git 工作区不报错。
 - **归档解析** — `packages/parsers/`。新增或修改适配器时用真实样本验证，别只靠类型检查。
+- **Git 写操作的作用域** — `apps/desktop/src/main/changes/repos.ts`。渲染层只持有主进程派生的仓库 id，
+  主进程按已登记的工作区 / ChangeSet / 运行中会话反查绝对路径；新增 Git 操作入口时必须走 `resolveRepoPath`，
+  不要把渲染层传来的路径直接喂给 git。
+- **归档库体积** — `apps/desktop/src/main/db/fts-maintenance.ts`。trigram 索引会随增量导入越来越松散，
+  维护任务每 6 小时检查一次，膨胀超阈值就重建 + VACUUM。改动迁移后请确认 `archive_events_fts` 没被重建出多余 segment。
 
 一句话：**别只跑 `pnpm typecheck` 就提 PR**，GUI 和 Diff 的很多问题类型系统看不见。
 

@@ -64,7 +64,11 @@ const api: AwpApi = {
   },
   settings: {
     getTerminal: () => invoke(IPC.settingsGetTerminal),
-    setTerminal: (prefs) => invoke(IPC.settingsSetTerminal, prefs)
+    setTerminal: (prefs) => invoke(IPC.settingsSetTerminal, prefs),
+    getAppearance: () => invoke(IPC.settingsGetAppearance),
+    setAppearance: (mode) => invoke(IPC.settingsSetAppearance, mode),
+    getLaunchAtLogin: () => invoke(IPC.settingsGetLaunchAtLogin),
+    setLaunchAtLogin: (enabled) => invoke(IPC.settingsSetLaunchAtLogin, enabled)
   },
   activity: {
     list: () => invoke(IPC.activityList),
@@ -80,10 +84,11 @@ const api: AwpApi = {
     revertHunk: (fileId, hunkIndex) => invoke(IPC.changesRevertHunk, { fileId, hunkIndex })
   },
   git: {
-    status: (cwd) => invoke(IPC.gitStatus, { cwd }),
-    diff: (cwd, path) => invoke(IPC.gitDiff, { cwd, path }),
-    commit: (cwd, message) => invoke(IPC.gitCommit, { cwd, message }),
-    revertFile: (cwd, path) => invoke(IPC.gitRevertFile, { cwd, path })
+    repos: () => invoke(IPC.gitRepos),
+    status: (repoId) => invoke(IPC.gitStatus, { repoId }),
+    diff: (repoId, path) => invoke(IPC.gitDiff, { repoId, path }),
+    commit: (repoId, message) => invoke(IPC.gitCommit, { repoId, message }),
+    revertFile: (repoId, path) => invoke(IPC.gitRevertFile, { repoId, path })
   },
   onPtyData: (callback) => subscribe(IPC.evtPtyData, callback),
   onPtyExit: (callback) => subscribe(IPC.evtPtyExit, callback),

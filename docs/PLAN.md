@@ -139,6 +139,18 @@ Artifact    id, sessionId, kind, path
 7. **原生能力只进子进程**：所有 Win32 / 原生调用经 `agent-bridge.exe`，每次调用必须有超时与
    崩溃降级，绝不 `import` 进主进程启动路径。
 
+### 红线的落实现状
+
+| # | 现状 |
+|---|---|
+| 1 | 部分落实：GUI 的 SQLite 用 `readonly` 打开、不碰凭据表；`immutable=1` 在 better-sqlite3 13.x 不可用，快照复制尚未实现 |
+| 2 | 已落实：Job Object + `TerminateJobObject` + `taskkill /T /F` 双保险，bridge 崩溃即回收进程树 |
+| 3 | **未落实**：同一 workspace 的写型会话互斥仍靠约定，没有代码级检查 |
+| 4 | 已落实：56 个 invoke 通道全部经 zod 校验，contextIsolation 开启，渲染层无 Node 能力、无 XSS sink |
+| 5 | 已落实：全部落在 `%APPDATA%AgentWorkPlatform/data` |
+| 6 | 部分落实：start / stop 幂等；`requestId` 尚未引入，remove 仍非幂等 |
+| 7 | 已落实：原生调用只走子进程，管道加了仅当前用户可访问的 ACL，单个方法 panic 被捕获、不再带走整个 bridge |
+
 ## 8. 风险与对策
 
 | 风险 | 对策 |

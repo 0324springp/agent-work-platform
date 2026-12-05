@@ -159,6 +159,16 @@ export interface GitCommitResult {
   summary: string
 }
 
+/**
+ * 允许操作的本机 Git 仓库。
+ * id 由主进程按已登记路径派生，渲染层只持有 id —— 不能自行指定路径。
+ */
+export interface GitRepo {
+  id: string
+  path: string
+  name: string
+}
+
 export interface ActivityEvent {
   id: number
   ts: number
@@ -216,6 +226,21 @@ export const DEFAULT_TERMINAL_PREFS: TerminalPrefs = {
   lineHeight: 1.3,
   cursorBlink: true
 }
+
+/** 应用外观：跟随系统 / 浅色 / 深色 */
+export type AppearanceMode = 'system' | 'light' | 'dark'
+
+export const APPEARANCE_CHOICES = [
+  { id: 'system', label: '跟随系统', hint: '随系统深浅色自动切换' },
+  { id: 'light', label: '浅色', hint: '始终使用浅色外观' },
+  { id: 'dark', label: '深色', hint: '始终使用深色外观' }
+] as const satisfies ReadonlyArray<{
+  id: AppearanceMode
+  label: string
+  hint: string
+}>
+
+export const DEFAULT_APPEARANCE: AppearanceMode = 'system'
 
 export interface AppInfo {
   version: string

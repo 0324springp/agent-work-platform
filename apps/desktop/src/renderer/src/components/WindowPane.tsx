@@ -229,13 +229,13 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
 
   return (
     <div
-      className="absolute inset-0 flex flex-col overflow-hidden bg-[#0b0e14] px-5 py-4"
+      className="absolute inset-0 flex flex-col overflow-hidden bg-[var(--bg-app)] px-5 py-4"
       style={{ display: visible ? 'flex' : 'none' }}
     >
       <div className="flex h-full w-full min-h-0 flex-col">
-        <div className="shrink-0 rounded-xl border border-[#243044] bg-[#0e131b] p-4">
+        <div className="shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-4">
           <div className="flex items-center gap-2">
-            <span className="grid size-9 place-items-center rounded-lg bg-gradient-to-br from-[#8b5cf6] to-[#3b82f6] text-[14px] font-bold text-white">
+            <span className="grid size-9 place-items-center rounded-lg bg-gradient-to-br from-[var(--accent-violet)] to-[var(--accent)] text-[14px] font-bold text-white">
               {agent?.name.slice(0, 1).toUpperCase() ?? 'G'}
             </span>
             <div className="min-w-0 flex-1">
@@ -266,10 +266,10 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                 className={cn(
                   'rounded-md px-2.5 py-1 transition-colors',
                   mode === 'embed'
-                    ? 'bg-[#2a1d33] text-fuchsia-200 hover:bg-[#3a2846]'
+                    ? 'bg-[var(--bg-fuchsia-soft)] text-fuchsia-200 hover:bg-[var(--bg-fuchsia-hover)]'
                     : running && session.hwnd
-                      ? 'bg-[#1b2536] text-slate-300 hover:bg-[#243149]'
-                      : 'cursor-not-allowed bg-[#1b2536] text-slate-600'
+                      ? 'bg-[var(--bg-button)] text-slate-300 hover:bg-[var(--bg-button-hover)]'
+                      : 'cursor-not-allowed bg-[var(--bg-button)] text-slate-600'
                 )}
               >
                 {mode === 'embed' ? '缩略图模式' : '嵌入窗口'}
@@ -281,8 +281,8 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                 className={cn(
                   'rounded-md px-2.5 py-1 transition-colors',
                   running && session.hwnd
-                    ? 'bg-[#1b2536] text-slate-300 hover:bg-[#243149]'
-                    : 'cursor-not-allowed bg-[#1b2536] text-slate-600'
+                    ? 'bg-[var(--bg-button)] text-slate-300 hover:bg-[var(--bg-button-hover)]'
+                    : 'cursor-not-allowed bg-[var(--bg-button)] text-slate-600'
                 )}
                 title="重新触发一次窗口重绘（黑屏时使用）"
               >
@@ -295,8 +295,8 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                 className={cn(
                   'rounded-md px-2.5 py-1 transition-colors',
                   running
-                    ? 'bg-[#2a4a7f] text-slate-100 hover:bg-[#335a97]'
-                    : 'cursor-not-allowed bg-[#1b2536] text-slate-600'
+                    ? 'bg-[var(--bg-primary)] text-white hover:bg-[var(--bg-primary-hover)]'
+                    : 'cursor-not-allowed bg-[var(--bg-button)] text-slate-600'
                 )}
               >
                 聚焦窗口
@@ -305,7 +305,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                 <button
                   type="button"
                   onClick={() => void stopSession(session.id)}
-                  className="rounded-md bg-[#3a1d24] px-2.5 py-1 text-rose-300 hover:bg-[#4a232c]"
+                  className="rounded-md bg-[var(--bg-danger)] px-2.5 py-1 text-rose-300 hover:bg-[var(--bg-danger-hover)]"
                 >
                   停止会话
                 </button>
@@ -313,7 +313,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                 <button
                   type="button"
                   onClick={() => void restartSession(session.id, 100, 30)}
-                  className="rounded-md bg-[#16301f] px-2.5 py-1 text-emerald-300 hover:bg-[#1c3d28]"
+                  className="rounded-md bg-[var(--bg-success)] px-2.5 py-1 text-emerald-300 hover:bg-[var(--bg-success-hover)]"
                 >
                   启动应用
                 </button>
@@ -321,7 +321,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
             </span>
           </div>
           {notice && (
-            <div className="mt-2 flex items-center gap-2 rounded-md border border-[#5a2530] bg-[#2a1419] px-2.5 py-1.5 text-[11px] text-rose-200">
+            <div className="mt-2 flex items-center gap-2 rounded-md border border-[var(--border-danger)] bg-[var(--bg-danger-soft)] px-2.5 py-1.5 text-[11px] text-rose-200">
               <span className="min-w-0 flex-1">{notice}</span>
               {relaunchAvailable && (
                 <button
@@ -331,7 +331,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                     setRelaunchAvailable(false)
                     void relaunchSession(session.id)
                   }}
-                  className="shrink-0 rounded bg-[#2a4a7f] px-1.5 py-0.5 text-slate-100 hover:bg-[#335a97]"
+                  className="shrink-0 rounded bg-[var(--bg-primary)] px-1.5 py-0.5 text-white hover:bg-[var(--bg-primary-hover)]"
                 >
                   重启应用
                 </button>
@@ -343,7 +343,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                     setNotice(null)
                     setEmbedRetry((value) => value + 1)
                   }}
-                  className="shrink-0 rounded bg-[#3a1d24] px-1.5 py-0.5 text-rose-200 hover:bg-[#4a232c]"
+                  className="shrink-0 rounded bg-[var(--bg-danger)] px-1.5 py-0.5 text-rose-200 hover:bg-[var(--bg-danger-hover)]"
                 >
                   重新嵌入
                 </button>
@@ -354,7 +354,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                   setNotice(null)
                   setMode('thumbnail')
                 }}
-                className="shrink-0 rounded bg-[#1b2536] px-1.5 py-0.5 text-slate-300 hover:bg-[#243149]"
+                className="shrink-0 rounded bg-[var(--bg-button)] px-1.5 py-0.5 text-slate-300 hover:bg-[var(--bg-button-hover)]"
               >
                 切回缩略图
               </button>
@@ -379,10 +379,10 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
             className={cn(
               'rounded px-1.5 py-0.5',
               (mode === 'embed' ? embedState : thumbState) === 'live'
-                ? 'bg-[#12291f] text-emerald-300'
+                ? 'bg-[var(--bg-success)] text-emerald-300'
                 : (mode === 'embed' ? embedState : thumbState) === 'unavailable'
-                  ? 'bg-[#3a1d24] text-rose-300'
-                  : 'bg-[#1b2536] text-slate-500'
+                  ? 'bg-[var(--bg-danger)] text-rose-300'
+                  : 'bg-[var(--bg-button)] text-slate-500'
             )}
           >
             {mode === 'embed'
@@ -405,7 +405,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
 
         <div
           ref={previewRef}
-          className="relative mt-2 min-h-[160px] flex-1 overflow-hidden rounded-xl border border-[#243044] bg-[#070a10]"
+          className="relative mt-2 min-h-[160px] flex-1 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-viewer)]"
         >
           {(!running || !session.hwnd) && (
             <div className="grid h-full w-full place-items-center px-6 text-center">

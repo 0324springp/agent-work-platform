@@ -12,7 +12,7 @@ export function TabBar() {
   if (tabs.length === 0) return null
 
   return (
-    <div className="flex h-10 shrink-0 items-stretch gap-px overflow-x-auto border-b border-[#1b2230] bg-[#0e1219]">
+    <div className="flex h-10 shrink-0 items-stretch gap-px overflow-x-auto border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]">
       {tabs.map((session) => {
         const agent = findAgent(agents, session.agentId)
         const active = session.id === activeId
@@ -21,15 +21,15 @@ export function TabBar() {
             key={session.id}
             onClick={() => setActive(session.id)}
             className={cn(
-              'group flex cursor-pointer items-center gap-2 border-r border-[#161c26] px-3 text-[12px] transition-colors',
+              'group flex cursor-pointer items-center gap-2 border-r border-[var(--border-subtle)] px-3 text-[12px] transition-colors',
               active
-                ? 'bg-[#0b0e14] text-slate-100'
-                : 'text-slate-400 hover:bg-[#121826] hover:text-slate-200'
+                ? 'bg-[var(--bg-app)] text-slate-100'
+                : 'text-slate-400 hover:bg-[var(--bg-hover)] hover:text-slate-200'
             )}
           >
             <StatusDot status={session.status} />
             <span className="max-w-[180px] truncate">{session.title}</span>
-            <span className="rounded bg-[#1b2333] px-1.5 py-0.5 text-[10px] text-slate-400">
+            <span className="rounded bg-[var(--bg-chip)] px-1.5 py-0.5 text-[10px] text-slate-400">
               {agent?.name ?? session.agentId}
             </span>
             <button
@@ -38,7 +38,7 @@ export function TabBar() {
                 event.stopPropagation()
                 closeTab(session.id)
               }}
-              className="ml-1 rounded px-1 text-slate-500 opacity-0 transition-opacity hover:bg-[#243044] hover:text-slate-200 group-hover:opacity-100"
+              className="ml-1 rounded px-1 text-slate-500 opacity-0 transition-opacity hover:bg-[var(--border-strong)] hover:text-slate-200 group-hover:opacity-100"
             >
               ×
             </button>

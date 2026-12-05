@@ -7,14 +7,16 @@ import {
   archiveImportSchema,
   archiveRemoveSchema,
   archiveSearchSchema,
+  appearanceModeSchema,
   changeFileSchema,
   changeHunkSchema,
   changeRefreshSchema,
   changeSetIdSchema,
   embedVisibleSchema,
   gitCommitSchema,
-  gitCwdSchema,
   gitDiffSchema,
+  gitRepoSchema,
+  launchAtLoginSchema,
   ptyResizeSchema,
   ptyWriteSchema,
   sessionCreateSchema,
@@ -75,9 +77,16 @@ import {
   revertHunk
 } from './changes/service'
 import { commitWorktree, diffForFile, revertWorktreeFile, statusForPath } from './changes/worktree'
+import { listGitRepos, resolveRepoPath } from './changes/repos'
 import { getBaseline } from './db/change-repo'
 import { getDataDir, getMetaPath, getScrollbackPath, getTranscriptPath } from './env'
 import { createLogger } from './logger'
+import {
+  readAppearance,
+  readLaunchAtLogin,
+  writeAppearance,
+  writeLaunchAtLogin
+} from './preferences'
 import { unlink } from 'node:fs/promises'
 import { writeFileSync } from 'node:fs'
 
@@ -99,12 +108,25 @@ function handle<S extends z.ZodType>(
     if (!parsed.success) {
       throw new Error(`参数校验失败 (${channel}): ${parsed.error.message}`)
     }
-    return handler(parsed.data, event)
+    try {
+      return await handler(parsed.data, event)
+    } catch (error) {
+      // 启动失败之类的问题以前只回到渲染层，日志里一个字都没有，排查极其困难
+      log.error('IPC 调用失败', { channel, error: String(error) })
+      throw error
+    }
   })
 }
 
 function handleVoid(channel: string, handler: () => unknown | Promise<unknown>): void {
-  ipcMain.handle(channel, async () => handler())
+  ipcMain.handle(channel, async () => {
+    try {
+      return await handler()
+    } catch (error) {
+      log.error('IPC 调用失败', { channel, error: String(error) })
+      throw error
+    }
+  })
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -448,15 +470,19 @@ export function registerIpc(): void {
 
   /* ----------------------------------- git ---------------------------------- */
 
-  handle(IPC.gitStatus, gitCwdSchema, ({ cwd }) => statusForPath(cwd))
-  handle(IPC.gitDiff, gitDiffSchema, ({ cwd, path }) => diffForFile(cwd, path))
-  handle(IPC.gitCommit, gitCommitSchema, async ({ cwd, message }) => {
-    const result = await commitWorktree(cwd, message)
+  // 仓库一律按主进程派生的 id 反查，渲染层无法指定任意磁盘路径
+  handleVoid(IPC.gitRepos, () => listGitRepos())
+  handle(IPC.gitStatus, gitRepoSchema, ({ repoId }) => statusForPath(resolveRepoPath(repoId)))
+  handle(IPC.gitDiff, gitDiffSchema, ({ repoId, path }) =>
+    diffForFile(resolveRepoPath(repoId), path)
+  )
+  handle(IPC.gitCommit, gitCommitSchema, async ({ repoId, message }) => {
+    const result = await commitWorktree(resolveRepoPath(repoId), message)
     if (result.ok) broadcast(IPC.evtChangesChanged)
     return result
   })
-  handle(IPC.gitRevertFile, gitDiffSchema, async ({ cwd, path }) => {
-    await revertWorktreeFile(cwd, path)
+  handle(IPC.gitRevertFile, gitDiffSchema, async ({ repoId, path }) => {
+    await revertWorktreeFile(resolveRepoPath(repoId), path)
     broadcast(IPC.evtChangesChanged)
   })
 
@@ -468,6 +494,16 @@ export function registerIpc(): void {
     setSetting(TERMINAL_PREFS_KEY, JSON.stringify(prefs))
     return prefs
   })
+
+  handleVoid(IPC.settingsGetAppearance, () => readAppearance())
+
+  handle(IPC.settingsSetAppearance, appearanceModeSchema, (mode) => writeAppearance(mode))
+
+  handleVoid(IPC.settingsGetLaunchAtLogin, () => readLaunchAtLogin())
+
+  handle(IPC.settingsSetLaunchAtLogin, launchAtLoginSchema, (enabled) =>
+    writeLaunchAtLogin(enabled)
+  )
 
   log.info('IPC 已注册')
 }

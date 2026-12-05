@@ -44,7 +44,7 @@ export function QuickDispatch({ onClose }: { onClose: () => void }) {
       }}
     >
       <div
-        className="w-[560px] overflow-hidden rounded-xl border border-[#243044] bg-[#0e131b] shadow-2xl"
+        className="w-[560px] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] shadow-2xl"
         onKeyDown={(event) => {
           if (event.key === 'Escape') onClose()
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -53,14 +53,14 @@ export function QuickDispatch({ onClose }: { onClose: () => void }) {
           }
         }}
       >
-        <div className="flex items-center justify-between border-b border-[#1b2230] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-[var(--border-default)] px-4 py-3">
           <div>
             <div className="text-[13px] font-medium text-slate-200">快速派发</div>
             <div className="text-[11px] text-slate-500">
               新建会话并把 prompt 发送给 Agent
             </div>
           </div>
-          <kbd className="rounded border border-[#2a3548] px-1.5 py-0.5 text-[10px] text-slate-500">
+          <kbd className="rounded border border-[var(--border-kbd)] px-1.5 py-0.5 text-[10px] text-slate-500">
             Esc
           </kbd>
         </div>
@@ -79,7 +79,7 @@ export function QuickDispatch({ onClose }: { onClose: () => void }) {
                 <select
                   value={workspaceId}
                   onChange={(event) => setWorkspaceId(event.target.value)}
-                  className="w-full rounded-md border border-[#243044] bg-[#0b0f16] px-2 py-1.5 text-[12px] text-slate-200 outline-none focus:border-[#3b82f6]"
+                  className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-2 py-1.5 text-[12px] text-slate-200 outline-none focus:border-[var(--accent)]"
                 >
                   {workspaces.map((workspace) => (
                     <option key={workspace.id} value={workspace.id}>
@@ -95,7 +95,7 @@ export function QuickDispatch({ onClose }: { onClose: () => void }) {
                 <select
                   value={agentId}
                   onChange={(event) => setAgentId(event.target.value)}
-                  className="w-full rounded-md border border-[#243044] bg-[#0b0f16] px-2 py-1.5 text-[12px] text-slate-200 outline-none focus:border-[#3b82f6]"
+                  className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-2 py-1.5 text-[12px] text-slate-200 outline-none focus:border-[var(--accent)]"
                 >
                   {usableAgents.map((agent) => (
                     <option key={agent.id} value={agent.id}>
@@ -117,7 +117,7 @@ export function QuickDispatch({ onClose }: { onClose: () => void }) {
                 onChange={(event) => setPrompt(event.target.value)}
                 rows={4}
                 placeholder="例如：阅读这个仓库，列出三个最需要补测试的模块"
-                className="w-full resize-none rounded-md border border-[#243044] bg-[#0b0f16] px-2.5 py-2 text-[12.5px] leading-relaxed text-slate-200 outline-none placeholder:text-slate-600 focus:border-[#3b82f6]"
+                className="w-full resize-none rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 py-2 text-[12.5px] leading-relaxed text-slate-200 outline-none placeholder:text-slate-600 focus:border-[var(--accent)]"
               />
             </label>
 
@@ -132,8 +132,8 @@ export function QuickDispatch({ onClose }: { onClose: () => void }) {
                 className={cn(
                   'rounded-md px-3 py-1.5 text-[12px] transition-colors',
                   agentId && !busy
-                    ? 'bg-[#2a4a7f] text-slate-100 hover:bg-[#335a97]'
-                    : 'cursor-not-allowed bg-[#1b2536] text-slate-600'
+                    ? 'bg-[var(--bg-primary)] text-white hover:bg-[var(--bg-primary-hover)]'
+                    : 'cursor-not-allowed bg-[var(--bg-button)] text-slate-600'
                 )}
               >
                 {busy ? '派发中…' : '派发 (Ctrl+Enter)'}
@@ -141,7 +141,7 @@ export function QuickDispatch({ onClose }: { onClose: () => void }) {
             </div>
 
             {usableAgents.length === 0 && (
-              <div className="rounded-md border border-[#5a2530] bg-[#2a1419] px-2.5 py-2 text-[11.5px] text-rose-200">
+              <div className="rounded-md border border-[var(--border-danger)] bg-[var(--bg-danger-soft)] px-2.5 py-2 text-[11.5px] text-rose-200">
                 没有可用的 CLI Agent，请先在「Agent 体检」里确认安装状态。
               </div>
             )}

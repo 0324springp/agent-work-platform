@@ -6,6 +6,7 @@ import type {
   EventType
 } from '@awp/core'
 import { FTS_TEXT_LIMIT, getDb } from './index'
+import { planSearchQuery } from './search-query'
 
 interface ArchiveSessionRow {
   id: string
@@ -199,8 +200,9 @@ export function searchArchive(
   limit = 50
 ): ArchiveSearchHit[] {
   const db = getDb()
-  if (query.length < 3) {
-    // trigram 索引要求至少 3 个字符，短查询退回 LIKE
+  const plan = planSearchQuery(query)
+  if (!plan.match) {
+    // 没有能被 trigram 索引的词（太短），退回 LIKE 全表扫描
     const rows = db
       .prepare(
         `SELECT e.*, s.agent_id, s.title AS session_title, s.cwd
@@ -237,10 +239,8 @@ export function searchArchive(
     })
   }
 
-  // 双引号是 FTS5 语法字符，直接去掉；其余字符放在短语里按字面匹配
-  const safe = query.replace(/"/g, ' ').replace(/\s+/g, ' ').trim()
-  if (!safe) return []
-  const match = `"${safe}"`
+  // 过短的词已被剔除；剩余词按短语 AND 连接（每个短语内部仍要求相邻）
+  const match = plan.match as string
   const rows = db
     .prepare(
       `SELECT e.*, s.agent_id, s.title AS session_title, s.cwd,

@@ -22,10 +22,10 @@ export function AgentDoctor({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
-        className="flex max-h-[82vh] w-[760px] flex-col overflow-hidden rounded-xl border border-[#243044] bg-[#0d1219] shadow-2xl"
+        className="flex max-h-[82vh] w-[760px] flex-col overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-dialog)] shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#1b2230] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-[var(--border-default)] px-4 py-3">
           <div>
             <div className="text-[13px] font-medium text-slate-200">Agent 体检</div>
             <div className="text-[11px] text-slate-500">
@@ -36,14 +36,14 @@ export function AgentDoctor({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               onClick={() => void refreshAgents()}
-              className="rounded-md bg-[#1b2536] px-3 py-1.5 text-[12px] text-slate-200 hover:bg-[#243149]"
+              className="rounded-md bg-[var(--bg-button)] px-3 py-1.5 text-[12px] text-slate-200 hover:bg-[var(--bg-button-hover)]"
             >
               重新探测
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md px-2 py-1.5 text-[13px] text-slate-500 hover:bg-[#1b2230] hover:text-slate-200"
+              className="rounded-md px-2 py-1.5 text-[13px] text-slate-500 hover:bg-[var(--border-default)] hover:text-slate-200"
             >
               ✕
             </button>
@@ -63,7 +63,7 @@ export function AgentDoctor({ onClose }: { onClose: () => void }) {
             </thead>
             <tbody>
               {agents.map((agent) => (
-                <tr key={agent.id} className="border-t border-[#161c26]">
+                <tr key={agent.id} className="border-t border-[var(--border-subtle)]">
                   <td className="px-2 py-2 text-slate-200">{agent.name}</td>
                   <td className="px-2 py-2 text-slate-400">{KIND_LABEL[agent.kind]}</td>
                   <td className="px-2 py-2 text-slate-400">{CONTROL_LABEL[agent.control]}</td>
@@ -72,8 +72,8 @@ export function AgentDoctor({ onClose }: { onClose: () => void }) {
                       className={cn(
                         'rounded px-1.5 py-0.5 text-[10.5px]',
                         agent.available
-                          ? 'bg-[#16301f] text-emerald-300'
-                          : 'bg-[#241b1b] text-slate-500'
+                          ? 'bg-[var(--bg-success)] text-emerald-300'
+                          : 'bg-[var(--bg-muted)] text-slate-500'
                       )}
                     >
                       {agent.available ? '可用' : '未安装'}
@@ -93,7 +93,7 @@ export function AgentDoctor({ onClose }: { onClose: () => void }) {
           </table>
         </div>
 
-        <div className="border-t border-[#1b2230] px-4 py-2 text-[11px] text-slate-600">
+        <div className="border-t border-[var(--border-default)] px-4 py-2 text-[11px] text-slate-600">
           GUI 应用（WorkBuddy / Qoder / deepseekHarness）将在 M3 通过窗口托管接入；当前仅 CLI Agent 可内嵌终端。
         </div>
       </div>

@@ -14,6 +14,7 @@ windows = { version = "0.61", features = [
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Security",
+  "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",
   "Win32_System_IO",
   "Win32_System_JobObjects",
@@ -31,4 +32,6 @@ windows = { version = "0.61", features = [
 opt-level = "s"
 lto = true
 strip = true
-panic = "abort"
+# 不能用 panic = "abort"：bridge 一旦崩溃，所有 Job Object 句柄随之关闭，
+# 所有被托管的 Agent 进程树都会被连带杀掉。改为 unwind + 逐方法兜底。
+panic = "unwind"

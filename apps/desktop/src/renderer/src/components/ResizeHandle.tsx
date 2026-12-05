@@ -68,7 +68,7 @@ export function ResizeHandle({
     >
       <span
         className={`pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 transition-all ${
-          active ? 'w-0.5 bg-[#3b82f6]' : 'bg-[#1b2230] group-hover:w-0.5 group-hover:bg-[#3b82f6]'
+          active ? 'w-0.5 bg-[var(--accent)]' : 'bg-[var(--border-default)] group-hover:w-0.5 group-hover:bg-[var(--accent)]'
         }`}
       />
     </div>

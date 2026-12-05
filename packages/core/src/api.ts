@@ -1,11 +1,13 @@
 import type {
   ActivityEvent,
   AgentRuntime,
+  AppearanceMode,
   AppInfo,
   ChangeSet,
   ChangeSetDetail,
   GitCommitResult,
   GitFileDiff,
+  GitRepo,
   GitStatus,
   PtyDataEvent,
   PtyExitEvent,
@@ -86,6 +88,10 @@ export interface AwpApi {
   settings: {
     getTerminal(): Promise<TerminalPrefs>
     setTerminal(prefs: TerminalPrefs): Promise<TerminalPrefs>
+    getAppearance(): Promise<AppearanceMode>
+    setAppearance(mode: AppearanceMode): Promise<AppearanceMode>
+    getLaunchAtLogin(): Promise<boolean>
+    setLaunchAtLogin(enabled: boolean): Promise<boolean>
   }
   activity: {
     list(): Promise<ActivityEvent[]>
@@ -101,10 +107,11 @@ export interface AwpApi {
     revertHunk(fileId: number, hunkIndex: number): Promise<ChangeSetDetail>
   }
   git: {
-    status(cwd: string): Promise<GitStatus>
-    diff(cwd: string, path: string): Promise<GitFileDiff>
-    commit(cwd: string, message: string): Promise<GitCommitResult>
-    revertFile(cwd: string, path: string): Promise<void>
+    repos(): Promise<GitRepo[]>
+    status(repoId: string): Promise<GitStatus>
+    diff(repoId: string, path: string): Promise<GitFileDiff>
+    commit(repoId: string, message: string): Promise<GitCommitResult>
+    revertFile(repoId: string, path: string): Promise<void>
   }
   onPtyData(callback: (event: PtyDataEvent) => void): () => void
   onPtyExit(callback: (event: PtyExitEvent) => void): () => void

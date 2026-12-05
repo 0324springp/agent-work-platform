@@ -150,7 +150,7 @@ pub fn embed(params: EmbedParams) -> Result<Value> {
         return Err(anyhow!("parentHwnd / targetHwnd invalid"));
     }
 
-    let mut map = embeds().lock().unwrap();
+    let mut map = embeds().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(state) = map.get(&(params.target_hwnd as isize)) {
         let info = state.info();
         drop(map);
@@ -256,7 +256,7 @@ pub fn embed(params: EmbedParams) -> Result<Value> {
 pub fn set_bounds(params: BoundsParams) -> Result<Value> {
     if !embeds()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .contains_key(&(params.target_hwnd as isize))
     {
         return Err(anyhow!("window is not embedded"));
@@ -292,7 +292,7 @@ pub fn set_bounds(params: BoundsParams) -> Result<Value> {
 pub fn set_visible(params: VisibleParams) -> Result<Value> {
     if !embeds()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .contains_key(&(params.target_hwnd as isize))
     {
         return Ok(json!({ "ok": false, "reason": "not-embedded" }));
@@ -309,7 +309,7 @@ pub fn set_visible(params: VisibleParams) -> Result<Value> {
 pub fn detach(params: TargetParams) -> Result<Value> {
     let state = embeds()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .remove(&(params.target_hwnd as isize));
     let Some(state) = state else {
         return Ok(json!({ "ok": false, "reason": "not-embedded" }));
@@ -392,7 +392,7 @@ fn focus_embedded_at(point: POINT) {
     // 先取出目标集合再释放锁：SetFocus / AttachThreadInput 可能触发消息回流
     let targets: Vec<HWND> = embeds()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .keys()
         .map(|raw| HWND(*raw as _))
         .collect();
@@ -518,7 +518,7 @@ pub fn restore_embed(params: RestoreParams) -> Result<Value> {
     }
     embeds()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .remove(&(params.target_hwnd as isize));
     release_input(target);
     restore_window(

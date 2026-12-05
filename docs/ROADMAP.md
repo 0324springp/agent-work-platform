@@ -81,6 +81,10 @@
 9. ✅ 适配器边界：文件解析在 `packages/parsers`，OpenCode SQLite 适配器隔离在
    `archive/opencode.ts`，历史 UI 只认统一 `EventType`
 10. ✅ 数据库维护：启动 `PRAGMA optimize`，退出 `wal_checkpoint(TRUNCATE)`
+11. ✅ 归档索引维护：FTS5 的段合并与 `PRAGMA optimize` 不是一回事（后者只做 ANALYZE），
+    增量导入 + 全量重导入会让索引越来越松散。维护任务每 6 小时检查「库体积 / 索引正文体积」比值，
+    超阈值就重建索引 + `VACUUM`。实测 5.3 万事件从 1382.8 MB 收敛到 210.4 MB
+12. ✅ 迁移事务化：每个迁移包在事务里；遗留库「列已加但版本号没跟上」会被守卫识别并自愈
 
 **后续（非 M2 验收范围）**
 - ⬜ OpenCode SDK 实时事件流（历史已由 SQLite 覆盖）
@@ -187,6 +191,8 @@ trigram 索引只索引每条事件前 1024 字符，真实库 843 MB → 171.9 
 9. ✅ Diff 审阅双标签页：**Git**（工作区状态 / 目录树 / diff / 撤销 / 提交）与
    **本轮文件**（会话基线改动 / 写入·编辑·删除标签 / 计数筛选）
 10. ✅ 工作区状态与提交：`git:status` / `git:diff` / `git:commit` / `git:revert-file`
+11. ✅ Git 写操作只接受主进程派生的仓库 id（`git:repos`），渲染层无法指定任意磁盘路径；
+    `diffForFile` 补上了与 `revertWorktreeFile` 一致的目录包含检查
 
 **后续**
 - ⬜ 真正的逐轮切分：在用户输入 / Agent turn 边界捕获基线（当前「本轮」= 会话基线）

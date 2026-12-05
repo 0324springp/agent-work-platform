@@ -58,7 +58,7 @@ function FolderRow({
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11.5px] text-slate-400 hover:bg-[#131a26]"
+        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11.5px] text-slate-400 hover:bg-[var(--bg-hover)]"
         style={{ paddingLeft: 6 + depth * 12 }}
       >
         <span className="w-3 shrink-0 text-[9px] text-slate-600">{open ? '▾' : '▸'}</span>
@@ -104,7 +104,7 @@ function FileRow({
     <button
       type="button"
       onClick={() => onPick(file.path)}
-      className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left hover:bg-[#131a26]"
+      className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left hover:bg-[var(--bg-hover)]"
       style={{ paddingLeft: 6 + depth * 12 }}
       title={file.path}
     >
@@ -112,7 +112,7 @@ function FileRow({
       <span
         className={cn(
           'grid size-3.5 shrink-0 place-items-center rounded-[3px] text-[8px] font-semibold',
-          file.iconClassName ?? 'bg-[#1b2536] text-slate-400'
+          file.iconClassName ?? 'bg-[var(--bg-button)] text-slate-400'
         )}
       >
         {file.iconText ?? '·'}

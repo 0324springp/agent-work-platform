@@ -1,12 +1,15 @@
 import { create } from 'zustand'
 import {
+  DEFAULT_APPEARANCE,
   DEFAULT_TERMINAL_PREFS,
   type AgentRuntime,
+  type AppearanceMode,
   type SessionRecord,
   type SessionsChangedEvent,
   type TerminalPrefs,
   type WorkspaceRecord
 } from '@awp/core'
+import { applyTheme, type ResolvedTheme } from './theme'
 
 export type AppView = 'workspace' | 'history' | 'activity' | 'review'
 
@@ -18,6 +21,9 @@ interface AppState {
   activeId: string | null
   view: AppView
   terminalPrefs: TerminalPrefs
+  appearance: AppearanceMode
+  resolvedTheme: ResolvedTheme
+  launchAtLogin: boolean
   loaded: boolean
   error: string | null
 
@@ -42,6 +48,9 @@ interface AppState {
   renameSession: (id: string, title: string) => Promise<void>
   focusWindow: (id: string) => Promise<boolean>
   setTerminalPrefs: (patch: Partial<TerminalPrefs>) => Promise<void>
+  setAppearance: (mode: AppearanceMode) => Promise<void>
+  setResolvedTheme: (theme: ResolvedTheme) => void
+  setLaunchAtLogin: (enabled: boolean) => Promise<void>
   setError: (message: string | null) => void
 }
 
@@ -59,23 +68,32 @@ export const useApp = create<AppState>((set, get) => ({
   activeId: null,
   view: 'workspace',
   terminalPrefs: DEFAULT_TERMINAL_PREFS,
+  appearance: DEFAULT_APPEARANCE,
+  resolvedTheme: 'dark',
+  launchAtLogin: false,
   loaded: false,
   error: null,
 
   init: async () => {
     try {
-      const [agents, workspaces, sessions, terminalPrefs] = await Promise.all([
-        window.awp.agents.list(),
-        window.awp.workspaces.list(),
-        window.awp.sessions.list(),
-        window.awp.settings.getTerminal()
-      ])
+      const [agents, workspaces, sessions, terminalPrefs, appearance, launchAtLogin] =
+        await Promise.all([
+          window.awp.agents.list(),
+          window.awp.workspaces.list(),
+          window.awp.sessions.list(),
+          window.awp.settings.getTerminal(),
+          window.awp.settings.getAppearance(),
+          window.awp.settings.getLaunchAtLogin()
+        ])
       const running = sessions.find((s) => s.status === 'running')
       set({
         agents,
         workspaces,
         sessions,
         terminalPrefs,
+        appearance,
+        resolvedTheme: applyTheme(appearance),
+        launchAtLogin,
         loaded: true,
         openIds: running ? [running.id] : [],
         activeId: running?.id ?? null
@@ -269,6 +287,29 @@ export const useApp = create<AppState>((set, get) => ({
       set({ terminalPrefs: saved })
     } catch (error) {
       set({ error: String(error) })
+    }
+  },
+
+  setAppearance: async (mode) => {
+    // 先本地生效，避免等 IPC 往返造成可感知的延迟
+    set({ appearance: mode, resolvedTheme: applyTheme(mode) })
+    try {
+      const saved = await window.awp.settings.setAppearance(mode)
+      set({ appearance: saved, resolvedTheme: applyTheme(saved) })
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  setResolvedTheme: (theme) => set({ resolvedTheme: theme }),
+
+  setLaunchAtLogin: async (enabled) => {
+    set({ launchAtLogin: enabled })
+    try {
+      const saved = await window.awp.settings.setLaunchAtLogin(enabled)
+      set({ launchAtLogin: saved })
+    } catch (error) {
+      set({ launchAtLogin: !enabled, error: String(error) })
     }
   },
 

@@ -4,6 +4,7 @@ import { getScrollbackDir } from './env'
 import { getSetting } from './db/repositories'
 import { ptyManager } from './pty/manager'
 import { pruneOrphanChangeData } from './changes/retention'
+import { compactFtsIndex } from './db/fts-maintenance'
 import { createLogger } from './logger'
 
 const log = createLogger('maintenance')
@@ -58,13 +59,42 @@ function runRetention(): void {
   })
 }
 
+/**
+ * 归档索引碎片整理。
+ *
+ * FTS5 的段合并必须显式执行 —— PRAGMA optimize 只做 ANALYZE，不会合并 segment，
+ * 所以每次全量重导入之后索引都会越来越松散（实测 44k 事件时索引占掉 1.2GB）。
+ * 重建 + VACUUM 很慢，放到启动后的空闲时段跑，不阻塞启动。
+ */
+function scheduleFtsCompaction(): void {
+  const timer = setTimeout(() => {
+    try {
+      const result = compactFtsIndex()
+      if (result.ran) {
+        log.info('归档索引整理完成', {
+          beforeMb: Math.round(result.before.dbBytes / 1048576),
+          afterMb: Math.round(result.after.dbBytes / 1048576),
+          durationMs: result.durationMs
+        })
+      } else {
+        log.debug('归档索引无需整理', { reason: result.reason })
+      }
+    } catch (error) {
+      log.warn('归档索引整理失败', { error: String(error) })
+    }
+  }, 60_000)
+  timer.unref?.()
+}
+
 /** 启动时清一次，之后每 6 小时复查；定时器不阻止应用退出 */
 export function startMaintenance(): () => void {
   pruneScrollback()
   runRetention()
+  scheduleFtsCompaction()
   const timer = setInterval(() => {
     pruneScrollback()
     runRetention()
+    scheduleFtsCompaction()
   }, 6 * 60 * 60 * 1000)
   timer.unref()
   return () => clearInterval(timer)

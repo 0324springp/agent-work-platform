@@ -49,6 +49,8 @@ class EmbedManager {
   private clientSize: { width: number; height: number } | null = null
   private healthTimer: ReturnType<typeof setInterval> | null = null
   private bridgePid: number | null = null
+  /** bridge 曾经不可达；用于避免重复广播降级事件 */
+  private bridgeLost = false
 
   attach(window: BrowserWindow): void {
     this.window = window
@@ -403,7 +405,22 @@ class EmbedManager {
       return
     }
     const pid = await bridge.bridgePid()
-    if (pid === null) return
+    if (pid === null) {
+      // bridge 不可达：嵌入状态不可知，必须显式通知渲染层降级，
+      // 否则界面会一直显示「已嵌入」而实际什么都没发生
+      if (!this.bridgeLost) {
+        this.bridgeLost = true
+        log.warn('bridge 不可达，嵌入暂不可用')
+        for (const binding of [...this.bindings.values()]) {
+          broadcastEmbedLost(binding.sessionId, 'bridge-unavailable')
+        }
+      }
+      return
+    }
+    if (this.bridgeLost) {
+      this.bridgeLost = false
+      log.info('bridge 恢复可用')
+    }
     if (this.bridgePid !== null && this.bridgePid !== pid) {
       log.warn('bridge 已重启，尝试还原并重新嵌入', { before: this.bridgePid, after: pid })
       this.bridgePid = pid
@@ -478,6 +495,7 @@ class EmbedManager {
           hwnd: binding.targetHwnd
         })
         this.bindings.delete(binding.sessionId)
+        broadcastEmbedLost(binding.sessionId, 'bridge-restart-failed')
       }
     }
     this.stopHealthCheckIfIdle()

@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { existsSync } from 'node:fs'
 import { IPC, type AgentRuntime, type SessionRecord, type SessionsChangedEvent } from '@awp/core'
 import { bridge } from '../bridge/client'
 import { getSession, updateSession } from '../db/repositories'
@@ -51,6 +52,10 @@ class WindowSessionManager {
     if (this.running.has(session.id)) return
     if (!agent.resolvedPath) {
       throw new Error(`Agent「${agent.name}」没有可用的可执行文件路径`)
+    }
+    // 工作区目录不存在时，CreateProcessW 会失败且不给出可读原因
+    if (!existsSync(session.cwd)) {
+      throw new Error(`工作区目录不存在：${session.cwd}`)
     }
 
     // 先接管已经打开的窗口；单实例应用再次 launch 通常只是把旧窗口拉到前台

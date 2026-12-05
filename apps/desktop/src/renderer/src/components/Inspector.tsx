@@ -46,15 +46,15 @@ export function Inspector({ session, width }: { session: SessionRecord; width: n
   return (
     <aside
       style={{ width }}
-      className="flex shrink-0 flex-col border-l border-[#1b2230] bg-[#0e1219]"
+      className="flex shrink-0 flex-col border-l border-[var(--border-default)] bg-[var(--bg-sidebar)]"
     >
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-[#1b2230] px-3">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-default)] px-3">
         <span className="text-[12px] font-medium text-slate-300">会话详情</span>
         <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
           <StatusDot status={session.status} />
           {STATUS_LABEL[session.status]}
           {session.endedAt && !session.settledAt && (
-            <span className="rounded bg-[#2d2412] px-1.5 py-0.5 text-[9.5px] text-amber-300">
+            <span className="rounded bg-[var(--bg-warning)] px-1.5 py-0.5 text-[9.5px] text-amber-300">
               待收尾
             </span>
           )}
@@ -91,13 +91,13 @@ export function Inspector({ session, width }: { session: SessionRecord; width: n
         <Row label="会话 ID" value={session.id} mono />
       </div>
 
-      <div className="shrink-0 space-y-1 border-t border-[#1b2230] p-2">
+      <div className="shrink-0 space-y-1 border-t border-[var(--border-default)] p-2">
         {session.mode === 'window' && (
           <button
             type="button"
             disabled={!session.hwnd}
             onClick={() => void focusWindow(session.id)}
-            className="w-full rounded-md bg-[#2a4a7f] px-3 py-1.5 text-[12px] text-slate-100 transition-colors hover:bg-[#335a97] disabled:cursor-not-allowed disabled:bg-[#1b2536] disabled:text-slate-600"
+            className="w-full rounded-md bg-[var(--bg-primary)] px-3 py-1.5 text-[12px] text-white transition-colors hover:bg-[var(--bg-primary-hover)] disabled:cursor-not-allowed disabled:bg-[var(--bg-button)] disabled:text-slate-600"
           >
             聚焦窗口
           </button>
@@ -106,7 +106,7 @@ export function Inspector({ session, width }: { session: SessionRecord; width: n
           <button
             type="button"
             onClick={() => void stopSession(session.id)}
-            className="w-full rounded-md bg-[#3a1d24] px-3 py-1.5 text-[12px] text-rose-300 transition-colors hover:bg-[#4a232c]"
+            className="w-full rounded-md bg-[var(--bg-danger)] px-3 py-1.5 text-[12px] text-rose-300 transition-colors hover:bg-[var(--bg-danger-hover)]"
           >
             {session.mode === 'window' ? '停止会话' : '停止会话（强杀进程树）'}
           </button>
@@ -114,7 +114,7 @@ export function Inspector({ session, width }: { session: SessionRecord; width: n
           <button
             type="button"
             onClick={onRestart}
-            className="w-full rounded-md bg-[#16301f] px-3 py-1.5 text-[12px] text-emerald-300 transition-colors hover:bg-[#1c3d28]"
+            className="w-full rounded-md bg-[var(--bg-success)] px-3 py-1.5 text-[12px] text-emerald-300 transition-colors hover:bg-[var(--bg-success-hover)]"
           >
             重新启动
           </button>
@@ -124,7 +124,7 @@ export function Inspector({ session, width }: { session: SessionRecord; width: n
           onClick={() => {
             if (window.confirm('删除该会话及其终端回放？')) void removeSession(session.id)
           }}
-          className="w-full rounded-md px-3 py-1.5 text-[12px] text-slate-500 transition-colors hover:bg-[#131a26] hover:text-slate-300"
+          className="w-full rounded-md px-3 py-1.5 text-[12px] text-slate-500 transition-colors hover:bg-[var(--bg-hover)] hover:text-slate-300"
         >
           删除会话
         </button>

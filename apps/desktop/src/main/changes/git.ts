@@ -50,7 +50,17 @@ function git(cwd: string, args: string[]): Promise<string> {
     windowsHide: true,
     maxBuffer: MAX_DIFF_BUFFER,
     encoding: 'utf8'
-  }).then((result) => result.stdout)
+  })
+    .then((result) => result.stdout)
+    .catch((error) => {
+      // 改动过大时 git diff 会撑爆缓冲，原生报错对用户没有意义
+      if (String((error as { code?: string })?.code ?? '') === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+        throw new Error(
+          `git 输出超过 ${Math.round(MAX_DIFF_BUFFER / 1048576)} MB 上限，改动过大无法生成 diff`
+        )
+      }
+      throw error
+    })
 }
 
 /** 找到 Git 仓库根目录；非 Git 工作区返回 null */

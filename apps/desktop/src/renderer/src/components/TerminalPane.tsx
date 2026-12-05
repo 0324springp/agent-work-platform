@@ -4,35 +4,12 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import type { SessionRecord, TerminalPrefs } from '@awp/core'
 import { useApp } from '../store'
+import { terminalTheme } from '../theme'
 import { terminalSizes } from '../terminal-sizes'
 
 interface Props {
   session: SessionRecord
   visible: boolean
-}
-
-const THEME = {
-  background: '#0b0e14',
-  foreground: '#d5deec',
-  cursor: '#6aa6ff',
-  cursorAccent: '#0b0e14',
-  selectionBackground: '#25406b',
-  black: '#1a2030',
-  red: '#ff6b81',
-  green: '#4ade80',
-  yellow: '#fbbf24',
-  blue: '#6aa6ff',
-  magenta: '#c084fc',
-  cyan: '#22d3ee',
-  white: '#c9d3e3',
-  brightBlack: '#64748b',
-  brightRed: '#ff8fa0',
-  brightGreen: '#86efac',
-  brightYellow: '#fcd34d',
-  brightBlue: '#93c5fd',
-  brightMagenta: '#d8b4fe',
-  brightCyan: '#67e8f9',
-  brightWhite: '#f1f5fb'
 }
 
 /** 去掉残留的 ANSI 序列（快照理论上已是纯文本，这里只做兜底） */
@@ -85,8 +62,11 @@ export function TerminalPane({ session, visible }: Props) {
 
   const prefs = useApp((state) => state.terminalPrefs)
   const setTerminalPrefs = useApp((state) => state.setTerminalPrefs)
+  const resolvedTheme = useApp((state) => state.resolvedTheme)
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
+  const themeRef = useRef(resolvedTheme)
+  themeRef.current = resolvedTheme
 
   useEffect(() => {
     const host = hostRef.current
@@ -99,7 +79,7 @@ export function TerminalPane({ session, visible }: Props) {
       fontWeight: String(current.fontWeight) as Terminal['options']['fontWeight'],
       lineHeight: current.lineHeight,
       letterSpacing: 0,
-      theme: THEME,
+      theme: terminalTheme(themeRef.current),
       cursorBlink: current.cursorBlink,
       cursorStyle: 'bar',
       scrollback: 20000,
@@ -211,6 +191,11 @@ export function TerminalPane({ session, visible }: Props) {
     })
 
     const dataSub = term.onData((data) => {
+      // xterm 会自动应答 OSC 4 调色板查询，但连续 16 条以 ST 结尾的回复在
+      // ConPTY 上容易被 TUI 的输入解析器拆散、误当成键入内容（表现为输入框里
+      // 出现 rgb:xxxx/yyyy/zzzz 之类的乱码）。这里丢弃这批调色板回复，让 TUI
+      // 使用自身的默认调色板；前景/背景等单条查询回复仍然保留。
+      if (/^\x1b\]4;/.test(data)) return
       void window.awp.pty.write({ sessionId: session.id, data })
     })
 
@@ -335,6 +320,7 @@ export function TerminalPane({ session, visible }: Props) {
     const term = termRef.current
     const fit = fitRef.current
     if (!term || !fit) return
+    term.options.theme = terminalTheme(resolvedTheme)
     term.options.fontFamily = buildFontStack(prefs)
     term.options.fontSize = prefs.fontSize
     term.options.fontWeight = String(prefs.fontWeight) as Terminal['options']['fontWeight']
@@ -351,7 +337,7 @@ export function TerminalPane({ session, visible }: Props) {
       }
       void window.awp.pty.resize({ sessionId: session.id, cols: term.cols, rows: term.rows })
     })
-  }, [prefs, session.id])
+  }, [prefs, resolvedTheme, session.id])
 
   useEffect(() => {
     if (!visible) return
@@ -373,7 +359,7 @@ export function TerminalPane({ session, visible }: Props) {
 
   return (
     <div
-      className="absolute inset-0 bg-[#0b0e14] px-3 py-2"
+      className="absolute inset-0 bg-[var(--bg-app)] px-3 py-2"
       style={{ display: visible ? 'block' : 'none' }}
     >
       <div ref={hostRef} className="h-full w-full" />

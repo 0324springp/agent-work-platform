@@ -1,9 +1,17 @@
 import type { ReactNode } from 'react'
-import { DEFAULT_TERMINAL_PREFS, TERMINAL_FONT_CHOICES } from '@awp/core'
+import {
+  APPEARANCE_CHOICES,
+  DEFAULT_TERMINAL_PREFS,
+  TERMINAL_FONT_CHOICES
+} from '@awp/core'
 import { cn } from '@awp/ui'
 import { useApp } from '../store'
 
 const WEIGHTS = [300, 400, 500, 600, 700]
+
+const ACTIVE = 'border-[var(--border-accent)] bg-[var(--bg-accent-soft)] text-slate-100'
+const IDLE =
+  'border-[var(--border-strong)] bg-[var(--bg-control)] text-slate-400 hover:border-[var(--border-control-hover)] hover:text-slate-200'
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
@@ -17,9 +25,47 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   )
 }
 
+function Switch({
+  checked,
+  onChange,
+  label
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  label: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        'relative h-6 w-11 shrink-0 rounded-full border transition-colors',
+        checked
+          ? 'border-[var(--border-accent)] bg-[var(--bg-primary)]'
+          : 'border-[var(--border-strong)] bg-[var(--bg-inset)]'
+      )}
+    >
+      <span
+        className={cn(
+          'absolute top-1/2 size-4 -translate-y-1/2 rounded-full bg-white shadow transition-[left]',
+          checked ? 'left-[22px]' : 'left-[3px]'
+        )}
+      />
+    </button>
+  )
+}
+
 export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const prefs = useApp((state) => state.terminalPrefs)
   const setPrefs = useApp((state) => state.setTerminalPrefs)
+  const appearance = useApp((state) => state.appearance)
+  const resolvedTheme = useApp((state) => state.resolvedTheme)
+  const setAppearance = useApp((state) => state.setAppearance)
+  const launchAtLogin = useApp((state) => state.launchAtLogin)
+  const setLaunchAtLogin = useApp((state) => state.setLaunchAtLogin)
 
   return (
     <div
@@ -27,26 +73,67 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
-        className="flex max-h-[86vh] w-[600px] flex-col overflow-hidden rounded-xl border border-[#243044] bg-[#0d1219] shadow-2xl"
+        className="flex max-h-[86vh] w-[600px] flex-col overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-dialog)] shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#1b2230] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-[var(--border-default)] px-4 py-3">
           <div>
-            <div className="text-[13.5px] font-medium text-slate-200">终端外观</div>
-            <div className="text-[11.5px] text-slate-500">
-              内置 JetBrains Mono / Cascadia Code，无需系统安装
-            </div>
+            <div className="text-[13.5px] font-medium text-slate-200">设置</div>
+            <div className="text-[11.5px] text-slate-500">外观、开机启动与终端显示</div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md px-2 py-1.5 text-[13px] text-slate-500 hover:bg-[#1b2230] hover:text-slate-200"
+            className="rounded-md px-2 py-1.5 text-[13px] text-slate-500 hover:bg-[var(--bg-button)] hover:text-slate-200"
           >
             ✕
           </button>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          <Section title="外观" hint={resolvedTheme === 'light' ? '当前：浅色' : '当前：深色'}>
+            <div className="flex gap-1.5">
+              {APPEARANCE_CHOICES.map((choice) => (
+                <button
+                  key={choice.id}
+                  type="button"
+                  title={choice.hint}
+                  onClick={() => void setAppearance(choice.id)}
+                  className={cn(
+                    'flex-1 rounded-md border px-3 py-2 text-[12.5px] transition-colors',
+                    appearance === choice.id ? ACTIVE : IDLE
+                  )}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+          </Section>
+
+          <Section title="开机启动" hint={launchAtLogin ? '已开启' : '已关闭'}>
+            <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+              <div>
+                <div className="text-[12.5px] text-slate-300">开机后自动启动</div>
+                <div className="text-[11px] text-slate-500">
+                  登录 Windows 后自动打开 AgentWorkPlatform
+                </div>
+              </div>
+              <Switch
+                checked={launchAtLogin}
+                onChange={(checked) => void setLaunchAtLogin(checked)}
+                label="开机后自动启动"
+              />
+            </div>
+          </Section>
+
+          <div className="flex items-center gap-2 pt-1">
+            <span className="text-[12px] font-medium text-slate-400">终端外观</span>
+            <span className="h-px flex-1 bg-[var(--border-default)]" />
+            <span className="text-[11px] text-slate-600">
+              内置 JetBrains Mono / Cascadia Code，无需系统安装
+            </span>
+          </div>
+
           <Section title="字体">
             <div className="flex gap-1.5">
               {TERMINAL_FONT_CHOICES.map((choice) => (
@@ -56,9 +143,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                   onClick={() => void setPrefs({ fontFamily: choice.id })}
                   className={cn(
                     'flex-1 rounded-md border px-3 py-2 text-[12.5px] transition-colors',
-                    prefs.fontFamily === choice.id
-                      ? 'border-[#3b6fd4] bg-[#182a45] text-slate-100'
-                      : 'border-[#243044] bg-[#111722] text-slate-400 hover:border-[#2f425e] hover:text-slate-200'
+                    prefs.fontFamily === choice.id ? ACTIVE : IDLE
                   )}
                 >
                   {choice.label}
@@ -76,7 +161,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                 step={1}
                 value={prefs.fontSize}
                 onChange={(event) => void setPrefs({ fontSize: Number(event.target.value) })}
-                className="h-1 flex-1 cursor-pointer appearance-none rounded bg-[#243044] accent-[#4c8dff]"
+                className="h-1 flex-1 cursor-pointer appearance-none rounded bg-[var(--border-strong)] accent-[var(--accent)]"
               />
               <span className="w-10 text-right font-mono text-[12px] text-slate-400">
                 {prefs.fontSize}
@@ -92,7 +177,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
               step={0.05}
               value={prefs.lineHeight}
               onChange={(event) => void setPrefs({ lineHeight: Number(event.target.value) })}
-              className="h-1 w-full cursor-pointer appearance-none rounded bg-[#243044] accent-[#4c8dff]"
+              className="h-1 w-full cursor-pointer appearance-none rounded bg-[var(--border-strong)] accent-[var(--accent)]"
             />
           </Section>
 
@@ -105,9 +190,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                   onClick={() => void setPrefs({ fontWeight: weight })}
                   className={cn(
                     'flex-1 rounded-md border px-2 py-1.5 text-[12px] transition-colors',
-                    prefs.fontWeight === weight
-                      ? 'border-[#3b6fd4] bg-[#182a45] text-slate-100'
-                      : 'border-[#243044] bg-[#111722] text-slate-400 hover:text-slate-200'
+                    prefs.fontWeight === weight ? ACTIVE : IDLE
                   )}
                 >
                   {weight}
@@ -122,9 +205,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
               onClick={() => void setPrefs({ cursorBlink: !prefs.cursorBlink })}
               className={cn(
                 'rounded-md border px-3 py-1.5 text-[12.5px] transition-colors',
-                prefs.cursorBlink
-                  ? 'border-[#3b6fd4] bg-[#182a45] text-slate-100'
-                  : 'border-[#243044] bg-[#111722] text-slate-400'
+                prefs.cursorBlink ? ACTIVE : 'border-[var(--border-strong)] bg-[var(--bg-control)] text-slate-400'
               )}
             >
               {prefs.cursorBlink ? '已开启' : '已关闭'}
@@ -133,7 +214,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
 
           <Section title="预览">
             <div
-              className="rounded-lg border border-[#1b2230] bg-[#0b0e14] px-3 py-2.5 text-slate-200"
+              className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-viewer)] px-3 py-2.5 text-slate-200"
               style={{
                 fontFamily: `"${prefs.fontFamily}", Consolas, monospace`,
                 fontSize: prefs.fontSize,
@@ -147,18 +228,18 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           </Section>
         </div>
 
-        <div className="flex items-center justify-between border-t border-[#1b2230] px-4 py-2.5">
+        <div className="flex items-center justify-between border-t border-[var(--border-default)] px-4 py-2.5">
           <button
             type="button"
             onClick={() => void setPrefs(DEFAULT_TERMINAL_PREFS)}
-            className="rounded-md px-3 py-1.5 text-[12px] text-slate-500 hover:bg-[#131a26] hover:text-slate-300"
+            className="rounded-md px-3 py-1.5 text-[12px] text-slate-500 hover:bg-[var(--bg-hover)] hover:text-slate-300"
           >
-            恢复默认
+            恢复终端默认
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md bg-[#1b2536] px-4 py-1.5 text-[12.5px] text-slate-200 hover:bg-[#243149]"
+            className="rounded-md bg-[var(--bg-button)] px-4 py-1.5 text-[12.5px] text-slate-200 hover:bg-[var(--bg-button-hover)]"
           >
             完成
           </button>

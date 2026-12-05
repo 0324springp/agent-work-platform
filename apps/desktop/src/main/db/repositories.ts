@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import type { SessionRecord, SessionStatus, WorkspaceRecord } from '@awp/core'
 import { getDb } from './index'
@@ -83,9 +83,14 @@ export function getWorkspace(id: string): WorkspaceRecord | null {
 
 export function createWorkspace(input: { path: string; name?: string }): WorkspaceRecord {
   const abs = resolve(input.path)
-  const existing = getDb().prepare('SELECT * FROM workspaces WHERE path = ?').get(abs) as
-    | WorkspaceRow
-    | undefined
+  // 目录不存在就直接拒绝：路径拼错会让这个工作区下的所有会话在启动时失败
+  if (!existsSync(abs) || !statSync(abs).isDirectory()) {
+    throw new Error(`目录不存在：${abs}`)
+  }
+  // Windows 路径大小写不敏感，用 LOWER 比较，避免同一目录出现两条记录
+  const existing = getDb()
+    .prepare('SELECT * FROM workspaces WHERE LOWER(path) = LOWER(?)')
+    .get(abs) as WorkspaceRow | undefined
   if (existing) {
     touchWorkspace(existing.id)
     // 用户主动添加同一路径时，把归档自动发现的工作区提升为可见
@@ -116,9 +121,10 @@ export function createWorkspace(input: { path: string; name?: string }): Workspa
  */
 export function ensureWorkspaceByPath(path: string): WorkspaceRecord {
   const abs = resolve(path)
-  const existing = getDb().prepare('SELECT * FROM workspaces WHERE path = ?').get(abs) as
-    | WorkspaceRow
-    | undefined
+  // 同样按大小写不敏感比较，避免归档导入产生重复工作区
+  const existing = getDb()
+    .prepare('SELECT * FROM workspaces WHERE LOWER(path) = LOWER(?)')
+    .get(abs) as WorkspaceRow | undefined
   if (existing) return toWorkspace(existing)
   const now = Date.now()
   const record: WorkspaceRecord = {

@@ -4,6 +4,7 @@ import type {
   ChangeSet,
   ChangeSetDetail,
   GitFileDiff,
+  GitRepo,
   GitStatus
 } from '@awp/core'
 import { cn } from '@awp/ui'
@@ -18,10 +19,10 @@ const FILE_STATUS_LABEL: Record<ChangeFile['status'], string> = {
 }
 
 const FILE_TAG_CLASS: Record<ChangeFile['status'], string> = {
-  added: 'bg-[#16301f] text-emerald-300',
-  modified: 'bg-[#1b2a44] text-sky-300',
-  deleted: 'bg-[#3a1d24] text-rose-300',
-  renamed: 'bg-[#2a2340] text-violet-300'
+  added: 'bg-[var(--bg-success)] text-emerald-300',
+  modified: 'bg-[var(--bg-info-soft)] text-sky-300',
+  deleted: 'bg-[var(--bg-danger)] text-rose-300',
+  renamed: 'bg-[var(--bg-violet-soft)] text-violet-300'
 }
 
 const REVIEW_DOT: Record<ChangeFile['reviewed'], string> = {
@@ -100,9 +101,9 @@ function PatchLines({
           return (
             <div
               key={`k-${index}`}
-              className={cn('border-t border-[#161d29]', status === 'reverted' && 'opacity-50')}
+              className={cn('border-t border-[var(--border-subtle)]', status === 'reverted' && 'opacity-50')}
             >
-              <div className="flex items-center gap-2 bg-[#0e1420] px-3 py-1">
+              <div className="flex items-center gap-2 bg-[var(--bg-subbar)] px-3 py-1">
                 <span className="font-mono text-[10.5px] text-sky-400">{hunk[0]}</span>
                 {meta && (
                   <span className="text-[10px] text-slate-600">
@@ -114,8 +115,8 @@ function PatchLines({
                     className={cn(
                       'rounded px-1 py-0.5 text-[9.5px]',
                       status === 'accepted'
-                        ? 'bg-[#16301f] text-emerald-300'
-                        : 'bg-[#3a1d24] text-rose-300'
+                        ? 'bg-[var(--bg-success)] text-emerald-300'
+                        : 'bg-[var(--bg-danger)] text-rose-300'
                     )}
                   >
                     {status === 'accepted' ? '已接受' : '已回滚'}
@@ -126,14 +127,14 @@ function PatchLines({
                     <button
                       type="button"
                       onClick={() => onHunk(index, 'accept')}
-                      className="rounded px-1.5 py-0.5 text-[10px] text-slate-500 hover:bg-[#16301f] hover:text-emerald-300"
+                      className="rounded px-1.5 py-0.5 text-[10px] text-slate-500 hover:bg-[var(--bg-success)] hover:text-emerald-300"
                     >
                       接受
                     </button>
                     <button
                       type="button"
                       onClick={() => onHunk(index, 'revert')}
-                      className="rounded px-1.5 py-0.5 text-[10px] text-slate-500 hover:bg-[#3a1d24] hover:text-rose-300"
+                      className="rounded px-1.5 py-0.5 text-[10px] text-slate-500 hover:bg-[var(--bg-danger)] hover:text-rose-300"
                     >
                       回滚
                     </button>
@@ -172,7 +173,8 @@ export function ReviewView() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const [gitCwd, setGitCwd] = useState('')
+  const [gitRepoId, setGitRepoId] = useState('')
+  const [gitRepos, setGitRepos] = useState<GitRepo[]>([])
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null)
   const [gitPath, setGitPath] = useState<string | null>(null)
   const [gitDiff, setGitDiff] = useState<GitFileDiff | null>(null)
@@ -216,11 +218,11 @@ export function ReviewView() {
     void loadSets()
     const off = window.awp.onChangesChanged(() => {
       void loadSets()
-      if (gitCwd) void loadGit(gitCwd)
+      if (gitRepoId) void loadGit(gitRepoId)
     })
     return off
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gitCwd])
+  }, [gitRepoId])
 
   useEffect(() => {
     if (!selectedId) {
@@ -241,27 +243,23 @@ export function ReviewView() {
     }
   }, [selectedId])
 
-  const repoOptions = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const workspace of workspaces) map.set(normalizePath(workspace.path), workspace.name)
-    for (const set of sets) {
-      if (set.source !== 'git' || !set.repoRoot) continue
-      const path = normalizePath(set.repoRoot)
-      if (!map.has(path)) map.set(path, set.sessionTitle)
+  // 仓库列表由主进程下发：渲染层只拿到 id，不接触可执行的路径
+  useEffect(() => {
+    let alive = true
+    void window.awp.git.repos().then((next) => {
+      if (alive) setGitRepos(next)
+    })
+    return () => {
+      alive = false
     }
-    for (const session of sessions) {
-      const path = normalizePath(session.cwd)
-      if (session.status === 'running' && !map.has(path)) map.set(path, session.title)
-    }
-    return [...map.entries()].map(([path, label]) => ({ path, label }))
-  }, [workspaces, sets, sessions])
+  }, [])
 
-  const loadGit = async (cwd: string): Promise<void> => {
-    if (!cwd) return
+  const loadGit = async (repoId: string): Promise<void> => {
+    if (!repoId) return
     setError(null)
-    setGitCwd(normalizePath(cwd))
+    setGitRepoId(repoId)
     try {
-      const status = await window.awp.git.status(cwd)
+      const status = await window.awp.git.status(repoId)
       setGitStatus(status)
       setGitPath((current) => {
         if (current && status.files.some((file) => file.path === current)) return current
@@ -276,16 +274,19 @@ export function ReviewView() {
 
   useEffect(() => {
     if (tab !== 'git') return
-    if (gitCwd) return
+    if (gitRepoId) return
     const preferred =
       detail?.set.repoRoot ||
       detail?.set.cwd ||
       sessions.find((session) => session.id === activeId)?.cwd ||
       sessions.find((session) => session.status === 'running')?.cwd ||
       workspaces[0]?.path
-    if (preferred) void loadGit(normalizePath(preferred))
+    if (!preferred) return
+    const target = normalizePath(preferred)
+    const repo = gitRepos.find((item) => normalizePath(item.path) === target)
+    if (repo) void loadGit(repo.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, detail, sessions, workspaces, activeId])
+  }, [tab, detail, sessions, workspaces, activeId, gitRepos])
 
   useEffect(() => {
     if (!gitPath || !gitStatus) {
@@ -293,13 +294,13 @@ export function ReviewView() {
       return
     }
     let alive = true
-    void window.awp.git.diff(gitStatus.repoRoot, gitPath).then((next) => {
+    void window.awp.git.diff(gitRepoId, gitPath).then((next) => {
       if (alive) setGitDiff(next)
     })
     return () => {
       alive = false
     }
-  }, [gitPath, gitStatus])
+  }, [gitPath, gitStatus, gitRepoId])
 
   const files = useMemo(() => {
     if (!detail) return []
@@ -364,7 +365,7 @@ export function ReviewView() {
     path: file.path,
     hint: file.oldPath ? `${file.oldPath} →` : dirname(file.path),
     iconText: file.code,
-    iconClassName: 'bg-[#1b2536] text-slate-400',
+    iconClassName: 'bg-[var(--bg-button)] text-slate-400',
     right: (
       <span className={cn('font-mono text-[10.5px]', GIT_STATUS_CLASS[file.code] ?? 'text-slate-400')}>
         {file.code}
@@ -384,10 +385,10 @@ export function ReviewView() {
     setBusy(true)
     setError(null)
     try {
-      const result = await window.awp.git.commit(gitStatus.repoRoot, gitMessage.trim())
+      const result = await window.awp.git.commit(gitRepoId, gitMessage.trim())
       if (!result.ok) setError(result.summary)
       else setGitMessage('')
-      await loadGit(gitStatus.repoRoot)
+      await loadGit(gitRepoId)
     } catch (err) {
       setError(String(err))
     } finally {
@@ -401,8 +402,8 @@ export function ReviewView() {
     setBusy(true)
     setError(null)
     try {
-      await window.awp.git.revertFile(gitStatus.repoRoot, gitPath)
-      await loadGit(gitStatus.repoRoot)
+      await window.awp.git.revertFile(gitRepoId, gitPath)
+      await loadGit(gitRepoId)
     } catch (err) {
       setError(String(err))
     } finally {
@@ -412,14 +413,14 @@ export function ReviewView() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[#1b2230] px-3">
-        <div className="flex rounded-md bg-[#10151f] p-0.5">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-default)] px-3">
+        <div className="flex rounded-md bg-[var(--bg-inset)] p-0.5">
           <button
             type="button"
             onClick={() => setTab('git')}
             className={cn(
               'rounded px-3 py-1 text-[11.5px] transition-colors',
-              tab === 'git' ? 'bg-[#1b2536] text-slate-100' : 'text-slate-500 hover:text-slate-300'
+              tab === 'git' ? 'bg-[var(--bg-button)] text-slate-100' : 'text-slate-500 hover:text-slate-300'
             )}
           >
             Git
@@ -429,7 +430,7 @@ export function ReviewView() {
             onClick={() => setTab('turn')}
             className={cn(
               'rounded px-3 py-1 text-[11.5px] transition-colors',
-              tab === 'turn' ? 'bg-[#1b2536] text-slate-100' : 'text-slate-500 hover:text-slate-300'
+              tab === 'turn' ? 'bg-[var(--bg-button)] text-slate-100' : 'text-slate-500 hover:text-slate-300'
             )}
           >
             本轮文件
@@ -449,7 +450,7 @@ export function ReviewView() {
         {tab === 'git' ? (
           <span className="ml-auto flex items-center gap-2">
             <select
-              value={gitCwd}
+              value={gitRepoId}
               onChange={(event) => {
                 const value = event.target.value
                 setGitStatus(null)
@@ -457,20 +458,20 @@ export function ReviewView() {
                 setGitDiff(null)
                 void loadGit(value)
               }}
-              className="max-w-[240px] rounded border border-[#1b2230] bg-[#0e131b] px-2 py-1 text-[11px] text-slate-300"
+              className="max-w-[240px] rounded border border-[var(--border-default)] bg-[var(--bg-card)] px-2 py-1 text-[11px] text-slate-300"
             >
               <option value="">选择仓库</option>
-              {repoOptions.map((option) => (
-                <option key={option.path} value={option.path}>
-                  {option.label}
+              {gitRepos.map((repo) => (
+                <option key={repo.id} value={repo.id}>
+                  {repo.name}
                 </option>
               ))}
             </select>
             <button
               type="button"
               disabled={!gitStatus || busy}
-              onClick={() => gitStatus && void loadGit(gitStatus.repoRoot)}
-              className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-[#131a26] hover:text-slate-300 disabled:opacity-40"
+              onClick={() => gitRepoId && void loadGit(gitRepoId)}
+              className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-[var(--bg-hover)] hover:text-slate-300 disabled:opacity-40"
             >
               刷新
             </button>
@@ -480,7 +481,7 @@ export function ReviewView() {
             <select
               value={projectId}
               onChange={(event) => setProjectId(event.target.value)}
-              className="max-w-[180px] rounded border border-[#1b2230] bg-[#0e131b] px-2 py-1 text-[11px] text-slate-300"
+              className="max-w-[180px] rounded border border-[var(--border-default)] bg-[var(--bg-card)] px-2 py-1 text-[11px] text-slate-300"
               title="本轮文件所属项目"
             >
               <option value="">全部项目</option>
@@ -493,7 +494,7 @@ export function ReviewView() {
             <select
               value={selectedId ?? ''}
               onChange={(event) => setSelectedId(event.target.value)}
-              className="max-w-[280px] rounded border border-[#1b2230] bg-[#0e131b] px-2 py-1 text-[11px] text-slate-300"
+              className="max-w-[280px] rounded border border-[var(--border-default)] bg-[var(--bg-card)] px-2 py-1 text-[11px] text-slate-300"
             >
               {scopedSets.length === 0 && <option value="">暂无改动集合</option>}
               {scopedSets.map((set) => (
@@ -507,7 +508,7 @@ export function ReviewView() {
               type="button"
               disabled={!detail || busy}
               onClick={() => detail && void run(() => window.awp.changes.refresh({ changeSetId: detail.set.id }))}
-              className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-[#131a26] hover:text-slate-300 disabled:opacity-40"
+              className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-[var(--bg-hover)] hover:text-slate-300 disabled:opacity-40"
             >
               重新计算
             </button>
@@ -516,22 +517,22 @@ export function ReviewView() {
       </div>
 
       {error && (
-        <div className="shrink-0 border-b border-[#5a2530] bg-[#2a1419] px-4 py-2 text-[11.5px] text-rose-200">
+        <div className="shrink-0 border-b border-[var(--border-danger)] bg-[var(--bg-danger-soft)] px-4 py-2 text-[11.5px] text-rose-200">
           {error}
         </div>
       )}
 
       {tab === 'git' ? (
         <div className="flex min-h-0 flex-1">
-          <div className="w-[420px] shrink-0 overflow-y-auto border-r border-[#1b2230]">
+          <div className="w-[420px] shrink-0 overflow-y-auto border-r border-[var(--border-default)]">
             <div className="flex items-center gap-2 px-3 pt-3">
               <span className="text-[10.5px] uppercase tracking-wide text-slate-600">更改</span>
-              <span className="rounded bg-[#1b2536] px-1.5 py-0.5 text-[9.5px] text-slate-400">
+              <span className="rounded bg-[var(--bg-button)] px-1.5 py-0.5 text-[9.5px] text-slate-400">
                 {gitStatus?.files.length ?? 0}
               </span>
             </div>
             <div className="p-2">
-              <div className="mb-2 flex items-center gap-1 rounded border border-[#1b2230] bg-[#0e131b] px-2 py-1.5">
+              <div className="mb-2 flex items-center gap-1 rounded border border-[var(--border-default)] bg-[var(--bg-card)] px-2 py-1.5">
                 <input
                   value={gitMessage}
                   onChange={(event) => setGitMessage(event.target.value)}
@@ -549,7 +550,7 @@ export function ReviewView() {
                   type="button"
                   disabled={!gitMessage.trim() || !gitStatus?.files.length || busy}
                   onClick={() => void commit()}
-                  className="shrink-0 rounded bg-[#2a4a7f] px-2 py-0.5 text-[10.5px] text-slate-100 hover:bg-[#335a97] disabled:opacity-40"
+                  className="shrink-0 rounded bg-[var(--bg-primary)] px-2 py-0.5 text-[10.5px] text-white hover:bg-[var(--bg-primary-hover)] disabled:opacity-40"
                 >
                   提交
                 </button>
@@ -589,12 +590,12 @@ export function ReviewView() {
                     type="button"
                     disabled={busy}
                     onClick={() => void revertGitFile()}
-                    className="ml-auto rounded bg-[#3a1d24] px-2 py-1 text-[11px] text-rose-300 hover:bg-[#4a232c] disabled:opacity-40"
+                    className="ml-auto rounded bg-[var(--bg-danger)] px-2 py-1 text-[11px] text-rose-300 hover:bg-[var(--bg-danger-hover)] disabled:opacity-40"
                   >
                     撤销此文件
                   </button>
                 </div>
-                <div className="overflow-hidden rounded-lg border border-[#1b2230] bg-[#0b0f16]">
+                <div className="overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)]">
                   {gitDiff.patch ? (
                     <PatchLines patch={gitDiff.patch} />
                   ) : (
@@ -609,9 +610,9 @@ export function ReviewView() {
         </div>
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div className="w-[420px] shrink-0 overflow-y-auto border-r border-[#1b2230] p-2">
+          <div className="w-[420px] shrink-0 overflow-y-auto border-r border-[var(--border-default)] p-2">
             {detail?.set.source === 'snapshot' && (
-              <div className="mb-2 rounded border border-[#3a3018] bg-[#221b0f] px-2 py-1.5 text-[10.5px] text-amber-300">
+              <div className="mb-2 rounded border border-[var(--border-warning)] bg-[var(--bg-warning-soft)] px-2 py-1.5 text-[10.5px] text-amber-300">
                 非 Git 工作区：只记录变更文件，无内容 patch / 回滚
               </div>
             )}
@@ -633,8 +634,8 @@ export function ReviewView() {
                     className={cn(
                       'rounded px-2 py-0.5 text-[10.5px] transition-colors',
                       filter === id
-                        ? 'bg-[#1b2536] text-slate-100'
-                        : 'text-slate-500 hover:bg-[#131a26] hover:text-slate-300'
+                        ? 'bg-[var(--bg-button)] text-slate-100'
+                        : 'text-slate-500 hover:bg-[var(--bg-hover)] hover:text-slate-300'
                     )}
                   >
                     {label}
@@ -692,7 +693,7 @@ export function ReviewView() {
                       <button
                         type="button"
                         onClick={() => openSession(detail.set.sessionId!)}
-                        className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-[#131a26] hover:text-slate-300"
+                        className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-[var(--bg-hover)] hover:text-slate-300"
                       >
                         打开会话
                       </button>
@@ -701,7 +702,7 @@ export function ReviewView() {
                       type="button"
                       disabled={busy || !detail?.set.repoRoot}
                       onClick={() => void run(() => window.awp.changes.acceptFile(selectedFile.id))}
-                      className="rounded bg-[#16301f] px-2 py-1 text-[11px] text-emerald-300 hover:bg-[#1c3d28] disabled:opacity-40"
+                      className="rounded bg-[var(--bg-success)] px-2 py-1 text-[11px] text-emerald-300 hover:bg-[var(--bg-success-hover)] disabled:opacity-40"
                     >
                       接受文件
                     </button>
@@ -709,13 +710,13 @@ export function ReviewView() {
                       type="button"
                       disabled={busy || !detail?.set.repoRoot}
                       onClick={() => void run(() => window.awp.changes.revertFile(selectedFile.id))}
-                      className="rounded bg-[#3a1d24] px-2 py-1 text-[11px] text-rose-300 hover:bg-[#4a232c] disabled:opacity-40"
+                      className="rounded bg-[var(--bg-danger)] px-2 py-1 text-[11px] text-rose-300 hover:bg-[var(--bg-danger-hover)] disabled:opacity-40"
                     >
                       回滚文件
                     </button>
                   </div>
                 </div>
-                <div className="overflow-hidden rounded-lg border border-[#1b2230] bg-[#0b0f16]">
+                <div className="overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)]">
                   {selectedFile.patch ? (
                     <PatchLines
                       patch={selectedFile.patch}

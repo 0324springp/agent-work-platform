@@ -6,24 +6,35 @@ mod thumb;
 mod wide;
 mod window;
 
+use std::ffi::c_void;
 use std::io::Write;
 use std::thread;
 
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_PIPE_CONNECTED, HANDLE};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, HLOCAL, HANDLE,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows::Win32::Security::{
+    GetTokenInformation, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    TokenUser,
+};
 use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile, PIPE_ACCESS_DUPLEX};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, WaitForSingleObject, INFINITE, PROCESS_ACCESS_RIGHTS,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, WaitForSingleObject, INFINITE,
+    PROCESS_ACCESS_RIGHTS,
 };
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 
 use crate::wide::wide_null;
 
@@ -42,6 +53,78 @@ impl Drop for PipeHandle {
             let _ = CloseHandle(self.0);
         }
     }
+}
+
+/// 只授权当前用户访问的管道安全属性。
+///
+/// 默认 DACL 下，同用户的任意本地进程都能连上管道，驱动 bridge 启动 / 结束任意进程。
+/// 这里把 DACL 显式收窄到创建者本人。
+struct PipeSecurity {
+    descriptor: PSECURITY_DESCRIPTOR,
+    attributes: SECURITY_ATTRIBUTES,
+    /// 生效的 SDDL，写进 stderr 便于核对
+    sddl: String,
+}
+
+impl PipeSecurity {
+    fn current_user_only() -> Option<Self> {
+        unsafe {
+            let sid = current_user_sid()?;
+            let sddl = format!("D:P(A;;GA;;;{})", sid);
+            let sddl_wide = wide_null(&sddl);
+            let mut descriptor = PSECURITY_DESCRIPTOR(std::ptr::null_mut());
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(sddl_wide.as_ptr()),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+            .ok()?;
+            let attributes = SECURITY_ATTRIBUTES {
+                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: descriptor.0,
+                bInheritHandle: false.into(),
+            };
+            Some(PipeSecurity { descriptor, attributes, sddl })
+        }
+    }
+}
+
+impl Drop for PipeSecurity {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(self.descriptor.0)));
+        }
+    }
+}
+
+/// 取当前登录用户的 SID 文本。
+unsafe fn current_user_sid() -> Option<String> {
+    let mut token = HANDLE::default();
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+    let mut needed: u32 = 0;
+    let _ = GetTokenInformation(token, TokenUser, None, 0, &mut needed);
+    if needed == 0 {
+        let _ = CloseHandle(token);
+        return None;
+    }
+    let mut buffer = vec![0u8; needed as usize];
+    let ok = GetTokenInformation(
+        token,
+        TokenUser,
+        Some(buffer.as_mut_ptr() as *mut c_void),
+        needed,
+        &mut needed,
+    );
+    let _ = CloseHandle(token);
+    ok.ok()?;
+    let token_user = buffer.as_ptr() as *const TOKEN_USER;
+    let sid: PSID = (*token_user).User.Sid;
+    let mut raw = PWSTR::null();
+    ConvertSidToStringSidW(sid, &mut raw).ok()?;
+    let text = raw.to_string().ok();
+    let _ = LocalFree(Some(HLOCAL(raw.0 as *mut c_void)));
+    text
 }
 
 fn write_all(handle: HANDLE, mut data: &[u8]) -> Result<()> {
@@ -108,6 +191,15 @@ fn dispatch(method: &str, params: Value) -> Result<Value> {
     }
 }
 
+/// 单个方法 panic 不应该带走整个 bridge。
+/// bridge 一旦退出，所有 Job Object 句柄关闭，被托管的 Agent 进程树会被连带杀掉。
+fn dispatch_guarded(method: &str, params: Value) -> Result<Value> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(method, params))) {
+        Ok(result) => result,
+        Err(_) => Err(anyhow::anyhow!("方法 {method} 执行时 panic，已捕获")),
+    }
+}
+
 fn handle_line(line: &[u8]) -> Vec<u8> {
     let request: Value = match serde_json::from_slice(line) {
         Ok(value) => value,
@@ -130,7 +222,7 @@ fn handle_line(line: &[u8]) -> Vec<u8> {
         .unwrap_or_default();
     let params = request.get("params").cloned().unwrap_or(json!({}));
 
-    let response = match dispatch(method, params) {
+    let response = match dispatch_guarded(method, params) {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
         Err(error) => json!({
             "jsonrpc": "2.0",
@@ -176,6 +268,16 @@ fn pipe_loop(name: &str) -> Result<()> {
     let name_wide = wide_null(name);
     let pipe_name = PCWSTR(name_wide.as_ptr());
 
+    // 只允许当前用户连接管道
+    let security = PipeSecurity::current_user_only();
+    match security.as_ref() {
+        Some(value) => eprintln!("[agent-bridge] 管道 ACL: {}", value.sddl),
+        None => eprintln!("[agent-bridge] 警告：未能设置管道 ACL，将使用默认权限"),
+    }
+    let attributes = security
+        .as_ref()
+        .map(|value| &value.attributes as *const SECURITY_ATTRIBUTES);
+
     loop {
         let handle = unsafe {
             CreateNamedPipeW(
@@ -186,7 +288,7 @@ fn pipe_loop(name: &str) -> Result<()> {
                 64 * 1024,
                 64 * 1024,
                 0,
-                None,
+                attributes,
             )
         };
         if handle.is_invalid() {
@@ -239,6 +341,11 @@ fn watch_parent(pid: u32) {
 }
 
 fn main() -> Result<()> {
+    // panic 不再 abort，但仍要把信息写进 stderr，便于排查
+    std::panic::set_hook(Box::new(|info| {
+        eprintln!("[agent-bridge] panic: {info}");
+    }));
+
     // 统一使用物理像素坐标：窗口 / 缩略图 / 浮层都依赖 ClientToScreen 与 GetWindowRect
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

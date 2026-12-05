@@ -23,6 +23,7 @@ import {
 import { createLogger } from '../logger'
 import { getMetaPath, getScrollbackPath, getTranscriptPath } from '../env'
 import { getSession, updateSession } from '../db/repositories'
+import { isDarkAppearance } from '../preferences'
 import { refreshChangesForSession } from '../changes/service'
 import { bridge } from '../bridge/client'
 import { recordSessionActivity } from '../activity'
@@ -38,6 +39,31 @@ interface RunningSession {
   proc: IPty
   stream: WriteStream
   killedByUser: boolean
+}
+
+/**
+ * 把主题模式合并进 opencode 的配置内容（仅影响本应用拉起的会话）。
+ * opencode 的「system」主题依赖终端上报背景色，但 xterm.js/ConPTY 下拿不到，
+ * 因此浅色外观时直接显式指定 light，避免 TUI 里出现深色输入框、深色标题栏。
+ * 用户已有的 OPENCODE_CONFIG_CONTENT 无法解析时保持原样，避免破坏其配置。
+ */
+function withOpencodeTheme(current: string | undefined): string | undefined {
+  let base: Record<string, unknown> = {}
+  if (current && current.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(current)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+      base = parsed as Record<string, unknown>
+    } catch {
+      return undefined
+    }
+  }
+  const existingTheme =
+    typeof base.theme === 'object' && base.theme !== null && !Array.isArray(base.theme)
+      ? (base.theme as Record<string, unknown>)
+      : {}
+  base.theme = { name: 'opencode', ...existingTheme, mode: 'light' }
+  return JSON.stringify(base)
 }
 
 /**
@@ -192,8 +218,28 @@ class PtyManager {
     if (!agent.resolvedPath) {
       throw new Error(`Agent「${agent.name}」没有可用的可执行文件路径`)
     }
+    // 工作区目录不存在时立刻报错：否则 node-pty 只会安静地失败，
+    // 用户看到的是「拉不起来」却没有任何原因
+    if (!existsSync(session.cwd)) {
+      throw new Error(`工作区目录不存在：${session.cwd}`)
+    }
 
     const command = buildPtyCommand(agent.resolvedPath, agent.spawn.args)
+    // 告诉 TUI 当前终端的深浅色（格式「前景;背景」，与 xterm/rxvt 一致），
+    // 部分基于 termenv 的 CLI 会据此选择浅色/深色主题。
+    const dark = isDarkAppearance()
+    const colorFgBg = dark ? '15;0' : '0;15'
+    const env: Record<string, string> = {
+      ...(process.env as Record<string, string>),
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      ...agent.spawn.env,
+      COLORFGBG: colorFgBg
+    }
+    if (session.agentId === 'opencode' && !dark) {
+      const content = withOpencodeTheme(env.OPENCODE_CONFIG_CONTENT)
+      if (content) env.OPENCODE_CONFIG_CONTENT = content
+    }
     const scrollPath = getScrollbackPath(session.id)
     const stream = createWriteStream(scrollPath, { flags: 'a' })
     stream.write(`\r\n\x1b[90m── ${new Date().toLocaleString()} · ${agent.name} ──\x1b[0m\r\n`)
@@ -203,16 +249,16 @@ class PtyManager {
       cols,
       rows,
       cwd: session.cwd,
-      env: {
-        ...process.env,
-        TERM: 'xterm-256color',
-        COLORTERM: 'truecolor',
-        ...agent.spawn.env
-      } as Record<string, string>,
+      env,
       useConpty: true
     })
 
-    const entry: RunningSession = { sessionId: session.id, proc, stream, killedByUser: false }
+    const entry: RunningSession = {
+      sessionId: session.id,
+      proc,
+      stream,
+      killedByUser: false
+    }
     this.running.set(session.id, entry)
     writePtyMeta(session.id, cols, rows)
 

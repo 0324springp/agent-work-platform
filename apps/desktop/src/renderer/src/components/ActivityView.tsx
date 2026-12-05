@@ -5,11 +5,11 @@ import { findAgent, useApp } from '../store'
 import { STATUS_LABEL, StatusDot } from './StatusDot'
 
 const KIND_META: Record<ActivityKind, { label: string; className: string }> = {
-  session: { label: '会话', className: 'bg-[#1b2a44] text-sky-300' },
-  process: { label: '进程', className: 'bg-[#16301f] text-emerald-300' },
-  window: { label: '窗口', className: 'bg-[#2a2340] text-violet-300' },
-  file: { label: '文件', className: 'bg-[#2d2412] text-amber-300' },
-  error: { label: '异常', className: 'bg-[#3a1d24] text-rose-300' }
+  session: { label: '会话', className: 'bg-[var(--bg-info-soft)] text-sky-300' },
+  process: { label: '进程', className: 'bg-[var(--bg-success)] text-emerald-300' },
+  window: { label: '窗口', className: 'bg-[var(--bg-violet-soft)] text-violet-300' },
+  file: { label: '文件', className: 'bg-[var(--bg-warning)] text-amber-300' },
+  error: { label: '异常', className: 'bg-[var(--bg-danger)] text-rose-300' }
 }
 
 const FILTERS: Array<{ id: '' | ActivityKind; label: string }> = [
@@ -41,7 +41,7 @@ function LiveCard({ session }: { session: SessionRecord }) {
     <button
       type="button"
       onClick={() => openSession(session.id)}
-      className="flex w-full flex-col gap-1.5 rounded-lg border border-[#1b2230] bg-[#0e131b] px-3 py-2.5 text-left transition-colors hover:border-[#2a3a55] hover:bg-[#101722]"
+      className="flex w-full flex-col gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5 text-left transition-colors hover:border-[var(--border-hover)] hover:bg-[var(--bg-hover)]"
     >
       <div className="flex items-center gap-2">
         <StatusDot status={session.status} />
@@ -103,7 +103,7 @@ export function ActivityView() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-3 border-b border-[#1b2230] px-4">
+      <div className="flex h-11 shrink-0 items-center gap-3 border-b border-[var(--border-default)] px-4">
         <span className="text-[13px] font-medium text-slate-200">活动</span>
         <span className="text-[10.5px] text-slate-500">
           {running.length} 个会话运行中
@@ -117,8 +117,8 @@ export function ActivityView() {
               className={cn(
                 'rounded px-2 py-1 text-[11px] transition-colors',
                 filter === item.id
-                  ? 'bg-[#182234] text-slate-100'
-                  : 'text-slate-500 hover:bg-[#131a26] hover:text-slate-300'
+                  ? 'bg-[var(--bg-selected)] text-slate-100'
+                  : 'text-slate-500 hover:bg-[var(--bg-hover)] hover:text-slate-300'
               )}
             >
               {item.label}
@@ -130,7 +130,7 @@ export function ActivityView() {
               void window.awp.activity.clear()
               setEvents([])
             }}
-            className="ml-2 rounded px-2 py-1 text-[11px] text-slate-500 transition-colors hover:bg-[#131a26] hover:text-slate-300"
+            className="ml-2 rounded px-2 py-1 text-[11px] text-slate-500 transition-colors hover:bg-[var(--bg-hover)] hover:text-slate-300"
           >
             清空
           </button>
@@ -138,13 +138,13 @@ export function ActivityView() {
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <div className="w-[300px] shrink-0 overflow-y-auto border-r border-[#1b2230] p-3">
+        <div className="w-[300px] shrink-0 overflow-y-auto border-r border-[var(--border-default)] p-3">
           <div className="mb-2 text-[10.5px] uppercase tracking-wide text-slate-600">
             运行中
           </div>
           <div className="space-y-2">
             {running.length === 0 && (
-              <div className="rounded-lg border border-dashed border-[#1b2230] px-3 py-6 text-center text-[11.5px] text-slate-600">
+              <div className="rounded-lg border border-dashed border-[var(--border-default)] px-3 py-6 text-center text-[11.5px] text-slate-600">
                 当前没有运行中的会话
               </div>
             )}
@@ -173,7 +173,7 @@ export function ActivityView() {
                   type="button"
                   disabled={!session}
                   onClick={() => session && useApp.getState().openSession(session.id)}
-                  className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left transition-colors hover:bg-[#101722] disabled:cursor-default disabled:hover:bg-transparent"
+                  className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left transition-colors hover:bg-[var(--bg-hover)] disabled:cursor-default disabled:hover:bg-transparent"
                 >
                   <span className="w-[62px] shrink-0 pt-0.5 font-mono text-[10.5px] text-slate-600">
                     {clock(event.ts)}
