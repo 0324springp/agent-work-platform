@@ -32,6 +32,9 @@ interface SessionRow {
   pid: number | null
   hwnd: number | null
   window_title: string | null
+  waiting_since: number | null
+  waiting_reason: string | null
+  archive_session_id: string | null
 }
 
 function toWorkspace(row: WorkspaceRow): WorkspaceRecord {
@@ -63,7 +66,10 @@ function toSession(row: SessionRow): SessionRecord {
     lastActiveAt: row.last_active_at,
     pid: row.pid,
     hwnd: row.hwnd,
-    windowTitle: row.window_title
+    windowTitle: row.window_title,
+    waitingSince: row.waiting_since,
+    waitingReason: row.waiting_reason,
+    archiveSessionId: row.archive_session_id
   }
 }
 
@@ -190,18 +196,21 @@ export function createSession(input: {
     lastActiveAt: now,
     pid: null,
     hwnd: null,
-    windowTitle: null
+    windowTitle: null,
+    waitingSince: null,
+    waitingReason: null,
+    archiveSessionId: null
   }
   getDb()
     .prepare(
       `INSERT INTO sessions
         (id, agent_id, workspace_id, title, mode, status, cwd, argv,
          created_at, started_at, ended_at, settled_at, exit_code, last_active_at,
-         pid, hwnd, window_title)
+         pid, hwnd, window_title, waiting_since, waiting_reason, archive_session_id)
        VALUES
         (@id, @agentId, @workspaceId, @title, @mode, @status, @cwd, @argv,
          @createdAt, @startedAt, @endedAt, @settledAt, @exitCode, @lastActiveAt,
-         @pid, @hwnd, @windowTitle)`
+         @pid, @hwnd, @windowTitle, @waitingSince, @waitingReason, @archiveSessionId)`
     )
     .run({ ...record, argv: JSON.stringify(record.argv) })
   return record
@@ -222,6 +231,9 @@ export function updateSession(
       | 'pid'
       | 'hwnd'
       | 'windowTitle'
+      | 'waitingSince'
+      | 'waitingReason'
+      | 'archiveSessionId'
     >
   >
 ): void {
@@ -237,7 +249,10 @@ export function updateSession(
     title: 'title',
     pid: 'pid',
     hwnd: 'hwnd',
-    windowTitle: 'window_title'
+    windowTitle: 'window_title',
+    waitingSince: 'waiting_since',
+    waitingReason: 'waiting_reason',
+    archiveSessionId: 'archive_session_id'
   }
   for (const [key, column] of Object.entries(map)) {
     if (key in patch) {
@@ -253,6 +268,54 @@ export function updateSession(
 
 export function removeSession(id: string): void {
   getDb().prepare('DELETE FROM sessions WHERE id = ?').run(id)
+}
+
+/* --------------------------- live / archive 关联 --------------------------- */
+
+/** 把 live 会话指向对应的归档会话；传 null 表示解除关联 */
+export function setSessionArchiveLink(
+  sessionId: string,
+  archiveSessionId: string | null
+): void {
+  getDb()
+    .prepare('UPDATE sessions SET archive_session_id = ? WHERE id = ?')
+    .run(archiveSessionId, sessionId)
+}
+
+/** 反查：某个归档会话对应的 live 会话（可能没有） */
+export function findSessionByArchiveId(archiveSessionId: string): SessionRecord | null {
+  const row = getDb()
+    .prepare(
+      'SELECT * FROM sessions WHERE archive_session_id = ? ORDER BY started_at DESC LIMIT 1'
+    )
+    .get(archiveSessionId) as SessionRow | undefined
+  return row ? toSession(row) : null
+}
+
+/**
+ * 一次取出所有已经被 live 会话占用的归档 id。
+ * 统一历史列表要遍历全部归档会话，逐条查库会很慢。
+ */
+export function listLinkedArchiveIds(): Set<string> {
+  const rows = getDb()
+    .prepare(
+      'SELECT DISTINCT archive_session_id AS id FROM sessions WHERE archive_session_id IS NOT NULL'
+    )
+    .all() as Array<{ id: string }>
+  return new Set(rows.map((row) => row.id))
+}
+
+/**
+ * 找出还没关联归档的 live 会话。
+ * 归档导入拿到新会话时用它来自动配对。
+ */
+export function listUnlinkedSessions(): SessionRecord[] {
+  const rows = getDb()
+    .prepare(
+      "SELECT * FROM sessions WHERE archive_session_id IS NULL AND mode IN ('pty', 'window') ORDER BY started_at DESC"
+    )
+    .all() as SessionRow[]
+  return rows.map(toSession)
 }
 
 /* -------------------------------- settings ------------------------------- */
@@ -286,7 +349,7 @@ export function reconcileRunningSessions(): number {
              ended_at = COALESCE(ended_at, ?),
              settled_at = COALESCE(settled_at, ?),
              last_active_at = ?
-       WHERE status = 'running'`
+       WHERE status IN ('running', 'waiting')`
     )
     .run(now, now, now)
   // 应用异常退出时，可能已经记了 ended_at 但没来得及写 settled_at

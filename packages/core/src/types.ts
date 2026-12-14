@@ -105,7 +105,7 @@ export interface ChangeSet {
   sessionTitle: string
   repoRoot: string
   cwd: string
-  source: 'git' | 'snapshot' | 'workbuddy'
+  source: 'git' | 'snapshot' | 'workbuddy' | 'archive'
   baseRef: string | null
   createdAt: number
   lastActiveAt: number
@@ -202,6 +202,16 @@ export interface SessionRecord {
   /** GUI 窗口句柄；由 bridge 的 window.find 填充 */
   hwnd: number | null
   windowTitle: string | null
+  /** 进入 waiting 的时间；非等待态为 null */
+  waitingSince: number | null
+  /** 等待原因：「需要确认」/「需要授权」/「长时间无输出」 */
+  waitingReason: string | null
+  /**
+   * 关联的归档会话 id。
+   * live 会话与 Agent 自己落盘的历史文件对应上后填这里，
+   * 让「正在跑的那条」和「归档里的那条」合并成同一份记录。
+   */
+  archiveSessionId: string | null
 }
 
 /** 终端外观偏好（持久化在 settings 表） */
@@ -225,6 +235,25 @@ export const DEFAULT_TERMINAL_PREFS: TerminalPrefs = {
   fontWeight: 400,
   lineHeight: 1.3,
   cursorBlink: true
+}
+
+/** 通知偏好：会话状态变化时是否打扰用户 */
+export interface NotificationPrefs {
+  /** 总开关 */
+  enabled: boolean
+  /** 会话进入等待（需要确认）时通知 */
+  onWaiting: boolean
+  /** 会话正常结束时通知 */
+  onFinished: boolean
+  /** 会话异常退出时通知 */
+  onError: boolean
+}
+
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
+  enabled: true,
+  onWaiting: true,
+  onFinished: false,
+  onError: true
 }
 
 /** 应用外观：跟随系统 / 浅色 / 深色 */

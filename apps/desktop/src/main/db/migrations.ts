@@ -189,6 +189,50 @@ export const MIGRATIONS: string[] = [
      WHERE length(trim(text)) > 0;
 
   INSERT INTO archive_events_fts (archive_events_fts) VALUES ('optimize');
+  `,
+
+  /* v9 —— P0 等待信号 + P0.5 live ↔ archive 打通：
+     sessions 表补 waiting 状态字段与 archive_session_id 外键，
+     让「正在跑的会话」和「归档里的同一段对话」指向同一条记录。 */
+  `
+  ALTER TABLE sessions ADD COLUMN waiting_since INTEGER;
+  ALTER TABLE sessions ADD COLUMN waiting_reason TEXT;
+  ALTER TABLE sessions ADD COLUMN archive_session_id TEXT;
+
+  CREATE INDEX IF NOT EXISTS idx_sessions_archive_session
+    ON sessions(archive_session_id);
+
+  -- live 会话自己的结构化事件（授权确认等）。
+  -- 归档会话的事件存在 archive_events 里；live 会话在跑的时候还没落盘，
+  -- 需要一个独立的小表承载「运行中就产生了」的事件。
+  CREATE TABLE IF NOT EXISTS live_events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    seq         INTEGER NOT NULL,
+    ts          INTEGER NOT NULL,
+    type        TEXT NOT NULL,
+    role        TEXT,
+    text        TEXT NOT NULL,
+    tool_name   TEXT,
+    payload_raw TEXT
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_live_events_session_seq
+    ON live_events(session_id, seq);
+  `,
+
+  /* v10 —— 非 Git 工作区的内容快照：
+     只有文件清单时只知道「哪个文件变了」，看不到改了什么也无法回滚；
+     存下文本内容后，非 Git 工作区同样能逐 hunk 审阅与回滚。 */
+  `
+  CREATE TABLE IF NOT EXISTS change_snapshot_files (
+    session_id TEXT NOT NULL,
+    path      TEXT NOT NULL,
+    size      INTEGER NOT NULL,
+    mtime     INTEGER NOT NULL,
+    content   TEXT,
+    PRIMARY KEY (session_id, path)
+  );
   `
 ]
 
@@ -272,7 +316,13 @@ export const MIGRATION_GUARDS: Array<((db: SqliteLike) => boolean) | null> = [
     tableExists(db, 'change_sets') &&
     tableExists(db, 'change_files'),
   (db) => hasColumn(db, 'change_sets', 'title'),
-  (db) => ftsIndexIsTruncated(db)
+  (db) => ftsIndexIsTruncated(db),
+  (db) =>
+    hasColumn(db, 'sessions', 'waiting_since') &&
+    hasColumn(db, 'sessions', 'waiting_reason') &&
+    hasColumn(db, 'sessions', 'archive_session_id') &&
+    tableExists(db, 'live_events'),
+  (db) => tableExists(db, 'change_snapshot_files')
 ]
 
 /**
@@ -287,5 +337,7 @@ export const MIGRATION_COLUMNS: string[][] = [
   ['sessions.pid', 'sessions.hwnd', 'sessions.window_title'],
   [],
   ['change_sets.title'],
+  [],
+  ['sessions.waiting_since', 'sessions.waiting_reason', 'sessions.archive_session_id'],
   []
 ]

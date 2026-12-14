@@ -37,8 +37,57 @@ test('全量迁移后版本号与表结构正确', () => {
   assert.ok(hasColumn(asSqlite(db), 'sessions', 'pid'))
   assert.ok(hasColumn(asSqlite(db), 'sessions', 'hwnd'))
   assert.ok(hasColumn(asSqlite(db), 'sessions', 'window_title'))
+  assert.ok(hasColumn(asSqlite(db), 'sessions', 'waiting_since'))
+  assert.ok(hasColumn(asSqlite(db), 'sessions', 'waiting_reason'))
+  assert.ok(hasColumn(asSqlite(db), 'sessions', 'archive_session_id'))
   assert.ok(hasColumn(asSqlite(db), 'workspaces', 'origin'))
   assert.ok(hasColumn(asSqlite(db), 'change_sets', 'title'))
+  assert.ok(tableExists(asSqlite(db), 'live_events'))
+})
+
+test('v9 之后 live_events 可写且 seq 在会话内唯一', () => {
+  const db = new DatabaseSync(':memory:')
+  applyMigrations(asSqlite(db), 0)
+  db.exec(
+    "INSERT INTO workspaces (id, name, path, is_git, created_at, last_opened_at, origin) " +
+      "VALUES ('w', 'demo', 'C:/demo', 0, 0, 0, 'user')"
+  )
+  db.exec(
+    "INSERT INTO sessions (id, agent_id, workspace_id, title, mode, status, cwd, argv, created_at, last_active_at) " +
+      "VALUES ('s', 'pi', 'w', 'demo', 'pty', 'running', 'C:/demo', '[]', 0, 0)"
+  )
+  db.exec(
+    "INSERT INTO live_events (session_id, seq, ts, type, text) VALUES ('s', 1, 100, 'approval', 'needs confirmation')"
+  )
+  const row = db
+    .prepare('SELECT type, text FROM live_events WHERE session_id = ? AND seq = 1')
+    .get('s') as { type: string; text: string }
+  assert.equal(row.type, 'approval')
+  assert.equal(row.text, 'needs confirmation')
+
+  // 同一会话内 seq 不能重复
+  assert.throws(() =>
+    db.exec(
+      "INSERT INTO live_events (session_id, seq, ts, type, text) VALUES ('s', 1, 200, 'approval', 'dup')"
+    )
+  )
+})
+
+test('v9 半应用迁移（列加了但表没建）能被修复', () => {
+  const db = new DatabaseSync(':memory:')
+  // 停在 v8
+  for (let v = 0; v < 8; v += 1) db.exec(MIGRATIONS[v])
+  db.exec('PRAGMA user_version = 8')
+  // 模拟 v9 崩在中间：列加了，表还没建
+  db.exec('ALTER TABLE sessions ADD COLUMN waiting_since INTEGER')
+  db.exec('ALTER TABLE sessions ADD COLUMN waiting_reason TEXT')
+  db.exec('ALTER TABLE sessions ADD COLUMN archive_session_id TEXT')
+
+  const outcome = applyMigrations(asSqlite(db), 8)
+  assert.ok(outcome.applied.includes(9))
+  assert.ok(tableExists(asSqlite(db), 'live_events'))
+  assert.ok(hasColumn(asSqlite(db), 'sessions', 'waiting_since'))
+  assert.equal(userVersion(db), MIGRATIONS.length)
 })
 
 test('重复执行迁移是幂等的', () => {
