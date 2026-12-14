@@ -94,7 +94,7 @@ export function AgentDoctor({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="border-t border-[var(--border-default)] px-4 py-2 text-[11px] text-slate-600">
-          GUI 应用（WorkBuddy / Qoder / deepseekHarness）将在 M3 通过窗口托管接入；当前仅 CLI Agent 可内嵌终端。
+          GUI 应用（WorkBuddy / Qoder / deepseekHarness）已支持窗口托管：默认显示 DWM 缩略图（只读预览），可在窗口卡片上手动切换「嵌入窗口」直接操作原窗口（实验功能，失败会自动回退到缩略图）。CLI Agent 走内嵌终端。
         </div>
       </div>
     </div>
