@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { BrowserWindow } from 'electron'
-import { IPC, type ChangeFile, type ChangeHunk, type ChangeSetDetail } from '@awp/core'
+import { IPC, checkPathInside, type ChangeFile, type ChangeHunk, type ChangeSetDetail } from '@awp/core'
 import type { SessionRecord } from '@awp/core'
 import { createLogger } from '../logger'
 import {
@@ -242,14 +242,19 @@ function fileHeader(patch: string): { header: string; hunks: string[] } {
   return { header: header.join('\n'), hunks }
 }
 
+/**
+ * 越界检查统一走 packages/core/src/paths.ts。
+ *
+ * 旧实现只做「前缀 + 小写」比较，`..` 不会归一：
+ * `join(root, '../../evil')` 拼出来仍以 root 开头，于是能绕过检查。
+ * 新实现先归一再判定，`..` 逃逸、UNC 混用、盘符不同都会被拒。
+ * 对外错误文案保持不变（仍是「路径越界: <相对路径>」）。
+ */
 function assertInside(root: string, relativePath: string): string {
   const full = join(root, relativePath)
-  const normalizedRoot = root.replace(/\\/g, '/').toLowerCase()
-  const normalizedFull = full.replace(/\\/g, '/').toLowerCase()
-  if (!normalizedFull.startsWith(`${normalizedRoot}/`)) {
-    throw new Error(`路径越界: ${relativePath}`)
-  }
-  return full
+  const check = checkPathInside(full, root, { flavor: 'win32' })
+  if (!check.ok) throw new Error(`路径越界: ${relativePath}`)
+  return check.child.path
 }
 
 function setReviewed(file: ChangeFile, reviewed: ChangeFile['reviewed']): ChangeHunk[] {

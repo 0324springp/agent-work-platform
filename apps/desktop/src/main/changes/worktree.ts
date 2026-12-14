@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
+import { checkPathInside } from '@awp/core'
 import type { GitChangeKind, GitCommitResult, GitFileDiff, GitFileEntry, GitStatus } from '@awp/core'
 import { createLogger } from '../logger'
 import { detectGitRoot, patchForUntracked } from './git'
@@ -73,6 +74,20 @@ function parseStatus(raw: string): GitFileEntry[] {
   return files
 }
 
+/**
+ * 越界检查统一走 packages/core/src/paths.ts。
+ *
+ * 旧实现只做「前缀 + 小写」比较，`..` 不会归一，因此
+ * `join(repoRoot, '../../outside')` 能绕过检查。新实现先归一再判定。
+ * 对外错误文案保持不变（仍是「路径越界」）。
+ */
+function resolveInsideRepo(repoRoot: string, relativePath: string): string {
+  const full = join(repoRoot, relativePath)
+  const check = checkPathInside(full, repoRoot, { flavor: 'win32' })
+  if (!check.ok) throw new Error('路径越界')
+  return check.child.path
+}
+
 export async function statusForPath(cwd: string): Promise<GitStatus> {
   const repoRoot = await detectGitRoot(cwd)
   if (!repoRoot) throw new Error('当前目录不是 Git 仓库')
@@ -105,11 +120,8 @@ export async function diffForFile(cwd: string, path: string): Promise<GitFileDif
   const repoRoot = await detectGitRoot(cwd)
   if (!repoRoot) throw new Error('当前目录不是 Git 仓库')
   const relativePath = path.replace(/\\/g, '/')
-  const full = join(repoRoot, relativePath)
-  // 与 revertWorktreeFile 保持一致：不允许路径逃出仓库根
-  const normalizedRoot = repoRoot.replace(/\\/g, '/').toLowerCase()
-  const normalizedFull = full.replace(/\\/g, '/').toLowerCase()
-  if (!normalizedFull.startsWith(`${normalizedRoot}/`)) throw new Error('路径越界')
+  // 不允许路径逃出仓库根
+  const full = resolveInsideRepo(repoRoot, relativePath)
   const statusRaw = await git(repoRoot, ['status', '--porcelain=v1', '-z', '--', relativePath])
   const untracked = statusRaw.startsWith('??')
 
@@ -157,10 +169,7 @@ export async function revertWorktreeFile(cwd: string, path: string): Promise<voi
   const repoRoot = await detectGitRoot(cwd)
   if (!repoRoot) throw new Error('当前目录不是 Git 仓库')
   const relativePath = path.replace(/\\/g, '/')
-  const full = join(repoRoot, relativePath)
-  const normalizedRoot = repoRoot.replace(/\\/g, '/').toLowerCase()
-  const normalizedFull = full.replace(/\\/g, '/').toLowerCase()
-  if (!normalizedFull.startsWith(`${normalizedRoot}/`)) throw new Error('路径越界')
+  const full = resolveInsideRepo(repoRoot, relativePath)
 
   const statusRaw = await git(repoRoot, ['status', '--porcelain=v1', '-z', '--', relativePath])
   if (statusRaw.startsWith('??')) {
