@@ -1,3 +1,5 @@
+import { slashNormalizedKey } from './paths'
+
 /**
  * live 会话与归档会话的配对判定。
  *
@@ -27,10 +29,15 @@ export function matchLiveToArchive(
   return archiveStart <= liveEnd + toleranceMs && archiveEnd >= live.startedAt - toleranceMs
 }
 
-/** 归一化工作目录路径，用于比较「是不是同一个目录」 */
+/**
+ * 归一化工作目录路径，用于比较「是不是同一个目录」。
+ *
+ * 实现搬到 packages/core/src/paths.ts 了（与新的路径校验库同源），
+ * 语义保持原样：只做分隔符归一 + 去一个末尾斜杠 + 小写，不解析 '..'。
+ */
 export function normalizeWorkspacePath(value: string | null): string | null {
   if (!value) return null
-  return value.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()
+  return slashNormalizedKey(value)
 }
 
 /**
