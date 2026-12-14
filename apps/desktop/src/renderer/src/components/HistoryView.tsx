@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   ArchiveSearchHit,
   ArchiveStats,
-  ArchiveStatus,
-  ArchivedEvent,
-  ArchivedSession
+  HistorySession,
+  TranscriptEvent
 } from '@awp/core'
 import { cn } from '@awp/ui'
 import { findAgent, useApp } from '../store'
+import { STATUS_LABEL, StatusDot } from './StatusDot'
 
 function formatTime(ts: number | null): string {
   if (!ts) return '—'
@@ -21,8 +21,15 @@ function compact(value: number): string {
   )
 }
 
-const EVENT_STYLE: Record<string, { label: string; badge: string; border: string }> = {
-  message: { label: '消息', badge: 'bg-[var(--bg-button)] text-slate-300', border: 'border-[var(--border-strong)]' },
+const EVENT_STYLE: Record<
+  string,
+  { label: string; badge: string; border: string }
+> = {
+  message: {
+    label: '消息',
+    badge: 'bg-[var(--bg-button)] text-slate-300',
+    border: 'border-[var(--border-strong)]'
+  },
   reasoning: {
     label: '推理',
     badge: 'bg-[var(--bg-violet-soft)] text-violet-300',
@@ -43,7 +50,16 @@ const EVENT_STYLE: Record<string, { label: string; badge: string; border: string
     badge: 'bg-[var(--bg-fuchsia-soft)] text-fuchsia-300',
     border: 'border-[var(--bg-fuchsia-hover)]'
   },
-  error: { label: '错误', badge: 'bg-[var(--bg-danger)] text-rose-300', border: 'border-[var(--bg-danger-hover)]' }
+  approval: {
+    label: '等待确认',
+    badge: 'bg-[var(--bg-warning)] text-amber-200',
+    border: 'border-[var(--border-warning)]'
+  },
+  error: {
+    label: '错误',
+    badge: 'bg-[var(--bg-danger)] text-rose-300',
+    border: 'border-[var(--border-danger-hover)]'
+  }
 }
 
 function roleLabel(role: string | null): string {
@@ -54,12 +70,12 @@ function roleLabel(role: string | null): string {
   return ''
 }
 
-function EventRow({ event, highlight }: { event: ArchivedEvent; highlight: boolean }) {
+function EventRow({ event, highlight }: { event: TranscriptEvent; highlight: boolean }) {
   const style = EVENT_STYLE[event.type] ?? EVENT_STYLE.message
   const collapsible = event.type === 'tool_call' || event.type === 'tool_result'
   return (
     <div
-      id={`event-${event.id}`}
+      id={'event-' + event.id}
       className={cn(
         'rounded-lg border bg-[var(--bg-card)] px-3 py-2 transition-colors',
         style.border,
@@ -69,8 +85,17 @@ function EventRow({ event, highlight }: { event: ArchivedEvent; highlight: boole
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
         <span className={cn('rounded px-1.5 py-0.5', style.badge)}>{style.label}</span>
         {event.role && <span className="text-slate-500">{roleLabel(event.role)}</span>}
-        {event.toolName && <span className="font-mono text-slate-400">{event.toolName}</span>}
-        <span className="ml-auto text-slate-600">{new Date(event.ts).toLocaleTimeString()}</span>
+        {event.toolName && (
+          <span className="font-mono text-slate-400">{event.toolName}</span>
+        )}
+        {event.origin === 'live' && (
+          <span className="rounded bg-[var(--bg-info-soft)] px-1.5 py-0.5 text-slate-400">
+            实时
+          </span>
+        )}
+        <span className="ml-auto text-slate-600">
+          {new Date(event.ts).toLocaleTimeString()}
+        </span>
       </div>
       {collapsible ? (
         <details>
@@ -95,17 +120,18 @@ function EventRow({ event, highlight }: { event: ArchivedEvent; highlight: boole
   )
 }
 
-function SessionRow({
+function HistoryRow({
   session,
   active,
   agentName,
   onClick
 }: {
-  session: ArchivedSession
+  session: HistorySession
   active: boolean
   agentName: string
   onClick: () => void
 }) {
+  const live = session.kind === 'live'
   return (
     <button
       type="button"
@@ -118,6 +144,7 @@ function SessionRow({
       )}
     >
       <div className="flex items-center gap-1.5">
+        {live && session.status && <StatusDot status={session.status} />}
         <span className="min-w-0 flex-1 truncate text-[12px] text-slate-200">
           {session.title}
         </span>
@@ -127,6 +154,9 @@ function SessionRow({
       </div>
       <div className="mt-1 flex items-center gap-2 text-[10px] text-slate-600">
         <span>{formatTime(session.startedAt).slice(0, 16)}</span>
+        {live && session.status && (
+          <span className="text-slate-500">{STATUS_LABEL[session.status]}</span>
+        )}
         {session.model && <span className="truncate">{session.model}</span>}
         <span className="ml-auto shrink-0">{compact(session.eventCount)} 条</span>
       </div>
@@ -134,45 +164,56 @@ function SessionRow({
   )
 }
 
+/**
+ * 统一历史视图。
+ *
+ * live 会话（正在跑的）与归档会话（Agent 自己落盘的）合并成一份列表，
+ * 已经配对上的两者只显示一条，避免同一段对话出现两次。
+ */
 export function HistoryView() {
-  const { agents } = useApp()
-  const [sessions, setSessions] = useState<ArchivedSession[]>([])
+  const { agents, openSession, setView, historyTarget, clearHistoryTarget } = useApp()
+  const [sessions, setSessions] = useState<HistorySession[]>([])
   const [stats, setStats] = useState<ArchiveStats | null>(null)
-  const [status, setStatus] = useState<ArchiveStatus | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [events, setEvents] = useState<ArchivedEvent[]>([])
+  const [events, setEvents] = useState<TranscriptEvent[]>([])
   const [hits, setHits] = useState<ArchiveSearchHit[]>([])
   const [query, setQuery] = useState('')
   const [agentFilter, setAgentFilter] = useState('')
   const [focusEvent, setFocusEvent] = useState<number | null>(null)
   const [loadingEvents, setLoadingEvents] = useState(false)
 
-  const refresh = async (): Promise<void> => {
-    const [nextSessions, nextStats, nextStatus] = await Promise.all([
-      window.awp.archive.sessions(),
-      window.awp.archive.stats(),
-      window.awp.archive.status()
+  const refresh = useCallback(async (): Promise<void> => {
+    const [nextSessions, nextStats] = await Promise.all([
+      window.awp.history.list({ agentId: agentFilter || undefined, limit: 300 }),
+      window.awp.archive.stats()
     ])
     setSessions(nextSessions)
     setStats(nextStats)
-    setStatus(nextStatus)
     setSelectedId((current) => {
+      // 有跳转目标时优先定位到它
+      if (historyTarget && nextSessions.some((session) => session.id === historyTarget)) {
+        return historyTarget
+      }
       if (current && nextSessions.some((session) => session.id === current)) return current
       return nextSessions[0]?.id ?? null
     })
-  }
+  }, [agentFilter, historyTarget])
 
   useEffect(() => {
     void refresh()
     const offChanged = window.awp.onArchiveChanged(() => {
       void refresh()
     })
-    const offProgress = window.awp.onArchiveProgress((next) => setStatus(next))
-    return () => {
-      offChanged()
-      offProgress()
-    }
-  }, [])
+    return offChanged
+  }, [refresh])
+
+  // 从审阅队列点「打开归档记录」进来时，定位到那一条
+  useEffect(() => {
+    if (!historyTarget) return
+    setSelectedId(historyTarget)
+    setFocusEvent(null)
+    clearHistoryTarget()
+  }, [historyTarget, clearHistoryTarget])
 
   useEffect(() => {
     if (!selectedId) {
@@ -181,8 +222,8 @@ export function HistoryView() {
     }
     let alive = true
     setLoadingEvents(true)
-    void window.awp.archive
-      .events(selectedId, 0, 5000)
+    void window.awp.history
+      .events({ sessionId: selectedId, offset: 0, limit: 5000, source: 'auto' })
       .then((next) => {
         if (alive) setEvents(next)
       })
@@ -216,7 +257,7 @@ export function HistoryView() {
 
   useEffect(() => {
     if (!focusEvent || events.length === 0) return
-    const element = document.getElementById(`event-${focusEvent}`)
+    const element = document.getElementById('event-' + focusEvent)
     element?.scrollIntoView({ block: 'center' })
   }, [events, focusEvent])
 
@@ -228,16 +269,21 @@ export function HistoryView() {
   const agentIds = useMemo(() => [...new Set(sessions.map((session) => session.agentId))], [sessions])
   const totalTokens = stats ? stats.inputTokens + stats.outputTokens : 0
 
-  const onImport = async (): Promise<void> => {
-    const next = await window.awp.archive.import(agentFilter || undefined)
-    setStatus(next)
-    await refresh()
+  const onOpenLive = (session: HistorySession): void => {
+    // live 会话：回到工作台并聚焦该会话
+    openSession(session.id)
+    setView('workspace')
   }
 
   const onRemove = async (): Promise<void> => {
     if (!selected) return
-    if (!window.confirm(`从归档中删除「${selected.title}」？（不会删除原始会话文件）`)) return
-    await window.awp.archive.remove(selected.id)
+    if (selected.kind === 'live') {
+      if (!window.confirm('解除这个 live 会话与归档会话的关联？')) return
+      await window.awp.archive.unlinkSession(selected.id)
+    } else {
+      if (!window.confirm('从归档中删除「' + selected.title + '」？（不会删除原始会话文件）')) return
+      await window.awp.archive.remove(selected.id)
+    }
     setSelectedId(null)
     await refresh()
   }
@@ -248,31 +294,25 @@ export function HistoryView() {
         <div>
           <div className="text-[13px] font-medium text-slate-200">历史归档</div>
           <div className="text-[10.5px] text-slate-500">
-            扫描本机 Agent 会话目录，只读导入 · 全文检索
+            实时会话与 Agent 落盘记录合并 · 全文检索
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2 text-[10.5px] text-slate-500">
           {stats && (
             <>
-              <span>{stats.sessions} 个会话</span>
+              <span>{stats.sessions} 个归档会话</span>
               <span className="text-slate-700">·</span>
-              <span>{compact(stats.events)} 条事件</span>
+              <span>{visibleSessions.length} 条统一记录</span>
               <span className="text-slate-700">·</span>
               <span>{compact(totalTokens)} tokens</span>
             </>
           )}
           <button
             type="button"
-            disabled={status?.running}
-            onClick={() => void onImport()}
-            className={cn(
-              'rounded-md px-2.5 py-1 text-[11.5px] transition-colors',
-              status?.running
-                ? 'cursor-wait bg-[var(--bg-button)] text-slate-500'
-                : 'bg-[var(--bg-primary)] text-white hover:bg-[var(--bg-primary-hover)]'
-            )}
+            onClick={() => void refresh()}
+            className="rounded-md bg-[var(--bg-button)] px-2.5 py-1 text-[11.5px] text-slate-300 transition-colors hover:bg-[var(--bg-button-hover)]"
           >
-            {status?.running ? '导入中…' : '扫描导入'}
+            刷新
           </button>
         </div>
       </div>
@@ -299,11 +339,6 @@ export function HistoryView() {
                 </option>
               ))}
             </select>
-            {status?.lastError && (
-              <div className="truncate text-[10px] text-rose-400" title={status.lastError}>
-                {status.lastError}
-              </div>
-            )}
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
@@ -344,7 +379,7 @@ export function HistoryView() {
             ) : (
               <>
                 {visibleSessions.map((session) => (
-                  <SessionRow
+                  <HistoryRow
                     key={session.id}
                     session={session}
                     active={session.id === selectedId}
@@ -357,9 +392,9 @@ export function HistoryView() {
                 ))}
                 {visibleSessions.length === 0 && (
                   <div className="px-2 py-8 text-center text-[11.5px] leading-relaxed text-slate-600">
-                    还没有归档会话
+                    还没有历史记录
                     <br />
-                    点击右上角「扫描导入」
+                    启动一个会话即可自动归档
                   </div>
                 )}
               </>
@@ -375,16 +410,28 @@ export function HistoryView() {
                   <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-200">
                     {selected.title}
                   </span>
+                  {selected.kind === 'live' && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenLive(selected)}
+                      className="rounded bg-[var(--bg-primary)] px-2 py-0.5 text-[10.5px] text-white transition-colors hover:bg-[var(--bg-primary-hover)]"
+                    >
+                      回到会话
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void onRemove()}
                     className="rounded px-2 py-0.5 text-[10.5px] text-slate-600 hover:bg-[var(--bg-danger)] hover:text-rose-300"
                   >
-                    移出归档
+                    {selected.kind === 'live' ? '解除关联' : '移出归档'}
                   </button>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-slate-600">
                   <span>{findAgent(agents, selected.agentId)?.name ?? selected.agentId}</span>
+                  {selected.status && (
+                    <span className="text-slate-500">{STATUS_LABEL[selected.status]}</span>
+                  )}
                   {selected.model && <span>{selected.model}</span>}
                   <span>{formatTime(selected.startedAt)}</span>
                   <span className="truncate" title={selected.cwd ?? ''}>
@@ -419,9 +466,9 @@ export function HistoryView() {
             </>
           ) : (
             <div className="grid flex-1 place-items-center text-center text-[12px] leading-relaxed text-slate-600">
-              左侧选择一个归档会话
+              左侧选择一条记录
               <br />
-              或先执行扫描导入
+              实时会话与归档记录会合并显示
             </div>
           )}
         </div>

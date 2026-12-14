@@ -21,6 +21,7 @@ import {
   upsertArchivedSession
 } from '../db/archive-repo'
 import { ensureWorkspaceByPath, getSetting, setSetting } from '../db/repositories'
+import { autoLinkSessions } from '../history/service'
 import { importAllArchiveChanges, importArchiveChanges } from '../changes/archive'
 import { discoverArchiveSources, archiveWatchRoots, MAX_SOURCE_BYTES } from './sources'
 import { importOpenCodeDb } from './opencode'
@@ -277,6 +278,10 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
       setSetting('archive.parserVersion', String(PARSER_VERSION))
       emitChanged()
     }
+
+    // 归档里可能出现了 live 会话对应的孪生记录，配对后两者不再重复展示
+    const linked = autoLinkSessions()
+    if (linked > 0) emitChanged()
 
     // 归档导入是增量的，没变化的会话文件会被跳过；
     // 这里补扫一遍，把归档会话里的文件改动送进审阅队列

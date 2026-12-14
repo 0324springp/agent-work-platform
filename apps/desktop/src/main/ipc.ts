@@ -6,7 +6,9 @@ import {
   archiveEventsSchema,
   archiveImportSchema,
   archiveRemoveSchema,
+  archiveLinkSchema,
   archiveSearchSchema,
+  archiveUnlinkSchema,
   appearanceModeSchema,
   changeFileSchema,
   changeHunkSchema,
@@ -16,6 +18,8 @@ import {
   gitCommitSchema,
   gitDiffSchema,
   gitRepoSchema,
+  historyEventsSchema,
+  historyListSchema,
   launchAtLoginSchema,
   notificationPrefsSchema,
   ptyResizeSchema,
@@ -59,6 +63,7 @@ import { killProcessTree } from './window/process-kill'
 import { bridge } from './bridge/client'
 import {
   archiveStats,
+  getArchivedSession,
   listArchivedEvents,
   listArchivedSessions,
   removeArchivedSession,
@@ -91,6 +96,11 @@ import {
   writeLaunchAtLogin,
   writeNotificationPrefs
 } from './preferences'
+import { listHistoryEvents, listHistorySessions } from './history/service'
+import {
+  findSessionByArchiveId,
+  setSessionArchiveLink
+} from './db/repositories'
 import { unlink } from 'node:fs/promises'
 import { writeFileSync } from 'node:fs'
 
@@ -448,6 +458,37 @@ export function registerIpc(): void {
   handle(IPC.archiveRemove, archiveRemoveSchema, ({ sessionId }) => {
     removeArchivedSession(sessionId)
     broadcast(IPC.evtArchiveChanged)
+  })
+
+  /* ----------------------------- 统一历史 ------------------------------ */
+
+  handle(IPC.historyList, historyListSchema, ({ agentId, limit }) =>
+    listHistorySessions(agentId, limit)
+  )
+
+  handle(IPC.historyEvents, historyEventsSchema, ({ sessionId, offset, limit, source }) =>
+    listHistoryEvents({ sessionId, offset, limit, source })
+  )
+
+  // 手动把 live 会话绑到某条归档会话；先解除旧绑定，保证一对一
+  handle(IPC.archiveLinkSession, archiveLinkSchema, ({ sessionId, archiveSessionId }) => {
+    const archive = getArchivedSession(archiveSessionId)
+    if (!archive) throw new Error('归档会话不存在')
+    const existing = findSessionByArchiveId(archiveSessionId)
+    if (existing && existing.id !== sessionId) {
+      setSessionArchiveLink(existing.id, null)
+    }
+    setSessionArchiveLink(sessionId, archiveSessionId)
+    broadcast(IPC.evtArchiveChanged)
+    broadcast(IPC.evtSessionsChanged, { sessionId })
+    return true
+  })
+
+  handle(IPC.archiveUnlinkSession, archiveUnlinkSchema, ({ sessionId }) => {
+    setSessionArchiveLink(sessionId, null)
+    broadcast(IPC.evtArchiveChanged)
+    broadcast(IPC.evtSessionsChanged, { sessionId })
+    return true
   })
 
   /* -------------------------------- activity ------------------------------- */

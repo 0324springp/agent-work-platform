@@ -205,7 +205,10 @@ export function searchArchive(
     // 没有能被 trigram 索引的词（太短），退回 LIKE 全表扫描
     const rows = db
       .prepare(
-        `SELECT e.*, s.agent_id, s.title AS session_title, s.cwd
+        `SELECT e.*, s.agent_id, s.title AS session_title, s.cwd,
+                (SELECT ls.id FROM sessions ls
+                  WHERE ls.archive_session_id = s.id
+                  ORDER BY ls.started_at DESC LIMIT 1) AS live_session_id
            FROM archive_events e
            JOIN archived_sessions s ON s.id = e.session_id
           WHERE e.text LIKE @like ESCAPE '\\'
@@ -214,7 +217,12 @@ export function searchArchive(
           LIMIT @limit`
       )
       .all({ like: `%${escapeLike(query)}%`, agentId: agentId ?? null, limit }) as Array<
-      ArchiveEventRow & { agent_id: string; session_title: string; cwd: string | null }
+      ArchiveEventRow & {
+        agent_id: string
+        session_title: string
+        cwd: string | null
+        live_session_id: string | null
+      }
     >
     return rows.map((row) => {
       const index = row.text.toLowerCase().indexOf(query.toLowerCase())
@@ -234,7 +242,8 @@ export function searchArchive(
         snippet,
         sessionTitle: row.session_title,
         agentId: row.agent_id,
-        cwd: row.cwd
+        cwd: row.cwd,
+        liveSessionId: row.live_session_id
       }
     })
   }
@@ -244,7 +253,10 @@ export function searchArchive(
   const rows = db
     .prepare(
       `SELECT e.*, s.agent_id, s.title AS session_title, s.cwd,
-              snippet(archive_events_fts, 0, '[', ']', '…', 12) AS snippet
+              snippet(archive_events_fts, 0, '[', ']', '…', 12) AS snippet,
+              (SELECT ls.id FROM sessions ls
+                WHERE ls.archive_session_id = s.id
+                ORDER BY ls.started_at DESC LIMIT 1) AS live_session_id
          FROM archive_events_fts
          JOIN archive_events e ON e.id = archive_events_fts.rowid
          JOIN archived_sessions s ON s.id = e.session_id
@@ -254,7 +266,13 @@ export function searchArchive(
         LIMIT @limit`
     )
     .all({ match, agentId: agentId ?? null, limit }) as Array<
-    ArchiveEventRow & { agent_id: string; session_title: string; cwd: string | null; snippet: string }
+    ArchiveEventRow & {
+      agent_id: string
+      session_title: string
+      cwd: string | null
+      snippet: string
+      live_session_id: string | null
+    }
   >
   return rows.map((row) => ({
     eventId: row.id,
@@ -267,7 +285,8 @@ export function searchArchive(
     snippet: row.snippet,
     sessionTitle: row.session_title,
     agentId: row.agent_id,
-    cwd: row.cwd
+    cwd: row.cwd,
+    liveSessionId: row.live_session_id
   }))
 }
 

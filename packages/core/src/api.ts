@@ -25,9 +25,16 @@ import type {
   ArchivedSession,
   ArchiveSearchHit,
   ArchiveStats,
-  ArchiveStatus
+  ArchiveStatus,
+  HistorySession,
+  TranscriptEvent
 } from './archive'
-import type { ArchiveSearchInput, ThumbRectInput } from './ipc'
+import type {
+  ArchiveSearchInput,
+  HistoryEventsInput,
+  HistoryListInput,
+  ThumbRectInput
+} from './ipc'
 import type {
   PtyResizeInput,
   PtyWriteInput,
@@ -103,6 +110,12 @@ export interface AwpApi {
     search(input: ArchiveSearchInput): Promise<ArchiveSearchHit[]>
     stats(): Promise<ArchiveStats>
     remove(sessionId: string): Promise<void>
+    linkSession(sessionId: string, archiveSessionId: string): Promise<boolean>
+    unlinkSession(sessionId: string): Promise<boolean>
+  }
+  history: {
+    list(input?: HistoryListInput): Promise<HistorySession[]>
+    events(input: HistoryEventsInput): Promise<TranscriptEvent[]>
   }
   settings: {
     getTerminal(): Promise<TerminalPrefs>

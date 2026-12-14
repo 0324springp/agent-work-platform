@@ -22,6 +22,8 @@ interface AppState {
   openIds: string[]
   activeId: string | null
   view: AppView
+  /** 历史视图要定位到的会话（归档会话 id） */
+  historyTarget: string | null
   terminalPrefs: TerminalPrefs
   appearance: AppearanceMode
   resolvedTheme: ResolvedTheme
@@ -32,6 +34,9 @@ interface AppState {
 
   init: () => Promise<void>
   setView: (view: AppView) => void
+  /** 跳到历史视图并定位到某条归档会话 */
+  openHistory: (archiveSessionId: string) => void
+  clearHistoryTarget: () => void
   dispatchSession: (agentId: string, workspaceId: string, prompt: string) => Promise<void>
   refreshAgents: () => Promise<void>
   refreshSessions: () => Promise<void>
@@ -71,6 +76,7 @@ export const useApp = create<AppState>((set, get) => ({
   openIds: [],
   activeId: null,
   view: 'workspace',
+  historyTarget: null,
   terminalPrefs: DEFAULT_TERMINAL_PREFS,
   appearance: DEFAULT_APPEARANCE,
   resolvedTheme: 'dark',
@@ -120,6 +126,11 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   setView: (view) => set({ view }),
+
+  openHistory: (archiveSessionId) =>
+    set({ view: 'history', historyTarget: archiveSessionId }),
+
+  clearHistoryTarget: () => set({ historyTarget: null }),
 
   dispatchSession: async (agentId, workspaceId, prompt) => {
     try {

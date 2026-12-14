@@ -162,7 +162,7 @@ function PatchLines({
 }
 
 export function ReviewView() {
-  const { agents, workspaces, sessions, openSession, activeId } = useApp()
+  const { agents, workspaces, sessions, openSession, openHistory, activeId } = useApp()
   const [tab, setTab] = useState<'git' | 'turn'>('git')
   const [sets, setSets] = useState<ChangeSet[]>([])
   const [detail, setDetail] = useState<ChangeSetDetail | null>(null)
@@ -713,6 +713,15 @@ export function ReviewView() {
                         className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-[var(--bg-hover)] hover:text-slate-300"
                       >
                         打开会话
+                      </button>
+                    )}
+                    {detail?.set.archiveSessionId && (
+                      <button
+                        type="button"
+                        onClick={() => openHistory(detail.set.archiveSessionId!)}
+                        className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-[var(--bg-hover)] hover:text-slate-300"
+                      >
+                        打开归档记录
                       </button>
                     )}
                     <button

@@ -67,7 +67,14 @@ const api: AwpApi = {
       invoke(IPC.archiveEvents, { sessionId, offset, limit }),
     search: (input) => invoke(IPC.archiveSearch, input),
     stats: () => invoke(IPC.archiveStats),
-    remove: (sessionId) => invoke(IPC.archiveRemove, { sessionId })
+    remove: (sessionId) => invoke(IPC.archiveRemove, { sessionId }),
+    linkSession: (sessionId, archiveSessionId) =>
+      invoke(IPC.archiveLinkSession, { sessionId, archiveSessionId }),
+    unlinkSession: (sessionId) => invoke(IPC.archiveUnlinkSession, { sessionId })
+  },
+  history: {
+    list: (input) => invoke(IPC.historyList, input ?? {}),
+    events: (input) => invoke(IPC.historyEvents, input)
   },
   settings: {
     getTerminal: () => invoke(IPC.settingsGetTerminal),
