@@ -10,6 +10,7 @@ import {
   archiveSearchSchema,
   archiveUnlinkSchema,
   appearanceModeSchema,
+  autoUpdateEnabledSchema,
   changeFileSchema,
   changeHunkSchema,
   changeRefreshSchema,
@@ -37,7 +38,8 @@ import {
   type AppInfo,
   type NotificationPrefs,
   type SessionRecord,
-  type TerminalPrefs
+  type TerminalPrefs,
+  type UpdateState
 } from '@awp/core'
 import { detectAgents, getAgent, invalidateAgentCache } from './agents/detect'
 import { startInstallDiscovery } from './agents/install-paths'
@@ -56,6 +58,11 @@ import {
   updateSession
 } from './db/repositories'
 import { ptyManager, readScrollback, writePtyMeta } from './pty/manager'
+import {
+  checkForUpdates,
+  getUpdateState,
+  writeAutoUpdateEnabled
+} from './updater'
 import { windowSessionManager } from './window/manager'
 import { thumbnailManager } from './window/thumbnail'
 import { embedManager } from './window/embed'
@@ -158,6 +165,11 @@ export function registerIpc(): void {
   /* ---------------------------------- app --------------------------------- */
 
   handleVoid(IPC.appPing, () => 'pong')
+
+  // 手动检查更新（设置页「检查更新」按钮）
+  handleVoid(IPC.appCheckUpdate, async (): Promise<UpdateState> =>
+    checkForUpdates(true)
+  )
 
   handleVoid(IPC.appInfo, (): AppInfo => ({
     version: app.getVersion(),
@@ -565,6 +577,17 @@ export function registerIpc(): void {
     IPC.settingsSetNotifications,
     notificationPrefsSchema,
     (prefs): NotificationPrefs => writeNotificationPrefs(prefs)
+  )
+
+  handleVoid(IPC.settingsGetAutoUpdate, (): UpdateState => getUpdateState())
+
+  handle(
+    IPC.settingsSetAutoUpdate,
+    autoUpdateEnabledSchema,
+    (enabled): UpdateState => {
+      writeAutoUpdateEnabled(enabled)
+      return getUpdateState()
+    }
   )
 
   log.info('IPC 已注册')

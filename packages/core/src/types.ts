@@ -280,6 +280,32 @@ export interface AppInfo {
   dataDir: string
 }
 
+/**
+ * 自动更新通道：
+ * - stable     正式版，参与自动更新
+ * - prerelease 预发布版（版本号带 -beta / -rc 等），不参与自动更新
+ * - dev        开发模式（未打包），不参与自动更新
+ */
+export type UpdateChannel = 'stable' | 'prerelease' | 'dev'
+
+/** 自动更新状态（主进程 → 渲染层） */
+export interface UpdateState {
+  /** 用户是否开启自动更新（设置页开关） */
+  enabled: boolean
+  /** 当前构建是否具备自动更新能力（已打包 + 正式版通道） */
+  supported: boolean
+  channel: UpdateChannel
+  currentVersion: string
+  /** 打包时是否配置了更新源（apps/desktop/update-feed.json 填了 url） */
+  feedConfigured: boolean
+  /** 最近一次检查时间（ISO 字符串），从未检查过为 null */
+  lastCheckedAt: string | null
+  /** 最近一次结果说明（面向用户的短句） */
+  lastMessage: string | null
+  /** 最近一次错误（失败时可回退，当前版本继续可用） */
+  lastError: string | null
+}
+
 export interface PtyDataEvent {
   sessionId: string
   data: string

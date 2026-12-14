@@ -18,6 +18,7 @@ import type {
   SessionStatus,
   TerminalPrefs,
   TranscriptInput,
+  UpdateState,
   WorkspaceRecord
 } from './types'
 import type {
@@ -65,6 +66,8 @@ export interface AwpApi {
   app: {
     ping(): Promise<string>
     info(): Promise<AppInfo>
+    /** 手动触发一次更新检查 */
+    checkUpdate(): Promise<UpdateState>
   }
   agents: {
     list(): Promise<AgentRuntime[]>
@@ -126,6 +129,8 @@ export interface AwpApi {
     setLaunchAtLogin(enabled: boolean): Promise<boolean>
     getNotifications(): Promise<NotificationPrefs>
     setNotifications(prefs: NotificationPrefs): Promise<NotificationPrefs>
+    getAutoUpdate(): Promise<UpdateState>
+    setAutoUpdate(enabled: boolean): Promise<UpdateState>
   }
   activity: {
     list(): Promise<ActivityEvent[]>
@@ -160,4 +165,5 @@ export interface AwpApi {
     callback: (event: SessionWaitingEvent) => void
   ): () => void
   onNotification(callback: (event: NotificationEvent) => void): () => void
+  onUpdate(callback: (state: UpdateState) => void): () => void
 }

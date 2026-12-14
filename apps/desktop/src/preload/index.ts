@@ -5,7 +5,8 @@ import {
   type AwpApi,
   type NotificationEvent,
   type SessionWaitingEvent,
-  type SessionsChangedEvent
+  type SessionsChangedEvent,
+  type UpdateState
 } from '@awp/core'
 
 const invoke = <T>(channel: string, payload?: unknown): Promise<T> => ipcRenderer.invoke(channel, payload)
@@ -21,7 +22,8 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): () => vo
 const api: AwpApi = {
   app: {
     ping: () => invoke<string>(IPC.appPing),
-    info: () => invoke(IPC.appInfo)
+    info: () => invoke(IPC.appInfo),
+    checkUpdate: () => invoke(IPC.appCheckUpdate)
   },
   agents: {
     list: () => invoke(IPC.agentsList),
@@ -84,6 +86,8 @@ const api: AwpApi = {
     getLaunchAtLogin: () => invoke(IPC.settingsGetLaunchAtLogin),
     setLaunchAtLogin: (enabled) => invoke(IPC.settingsSetLaunchAtLogin, enabled),
     getNotifications: () => invoke(IPC.settingsGetNotifications),
+    getAutoUpdate: () => invoke(IPC.settingsGetAutoUpdate),
+    setAutoUpdate: (enabled) => invoke(IPC.settingsSetAutoUpdate, enabled),
     setNotifications: (prefs) => invoke(IPC.settingsSetNotifications, prefs)
   },
   activity: {
@@ -123,7 +127,8 @@ const api: AwpApi = {
       callback(payload)
     ),
   onNotification: (callback) =>
-    subscribe<NotificationEvent>(IPC.evtNotification, (payload) => callback(payload))
+    subscribe<NotificationEvent>(IPC.evtNotification, (payload) => callback(payload)),
+  onUpdate: (callback) => subscribe<UpdateState>(IPC.evtUpdate, (payload) => callback(payload))
 }
 
 contextBridge.exposeInMainWorld('awp', api)

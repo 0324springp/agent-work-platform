@@ -10,7 +10,7 @@
     "start": "electron .",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "dist": "electron-builder --config electron-builder.yml",
+    "dist": "electron-builder --config electron-builder.config.mjs",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "rebuild": "electron-rebuild -f -w node-pty,better-sqlite3"
   },
@@ -18,6 +18,7 @@
     "@fontsource-variable/cascadia-code": "5.3.0",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
     "better-sqlite3": "13.1.1",
+    "electron-updater": "6.8.11",
     "node-pty": "1.1.0",
     "zod": "4.6.7"
   },

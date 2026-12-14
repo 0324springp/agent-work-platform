@@ -68,6 +68,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const setLaunchAtLogin = useApp((state) => state.setLaunchAtLogin)
   const notificationPrefs = useApp((state) => state.notificationPrefs)
   const setNotificationPrefs = useApp((state) => state.setNotificationPrefs)
+  const updateState = useApp((state) => state.updateState)
+  const setAutoUpdateEnabled = useApp((state) => state.setAutoUpdateEnabled)
+  const checkForUpdate = useApp((state) => state.checkForUpdate)
+  // 自动更新的实际状态由主进程判定（开发 / 预发布 / 未配置更新源都会禁用）
+  const updateHint =
+    updateState?.lastMessage ??
+    (updateState?.supported ? '仅正式版通道启用' : '当前版本不检查更新')
 
   return (
     <div
@@ -81,7 +88,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between border-b border-[var(--border-default)] px-4 py-3">
           <div>
             <div className="text-[13.5px] font-medium text-slate-200">设置</div>
-            <div className="text-[11.5px] text-slate-500">外观、开机启动与终端显示</div>
+            <div className="text-[11.5px] text-slate-500">外观、开机启动、自动更新与终端显示</div>
           </div>
           <button
             type="button"
@@ -190,6 +197,35 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                   </div>
                 ))
               }
+            </div>
+          </Section>
+
+          <Section title="自动更新" hint={updateHint}>
+            <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+              <div className="pr-3">
+                <div className="text-[12.5px] text-slate-300">检查并自动安装新版本</div>
+                <div className="text-[11px] text-slate-500">{updateHint}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void checkForUpdate()}
+                  disabled={!updateState?.supported}
+                  className={cn(
+                    'rounded-md border px-2.5 py-1 text-[11.5px] transition-colors',
+                    updateState?.supported
+                      ? IDLE
+                      : 'cursor-not-allowed border-[var(--border-strong)] bg-[var(--bg-inset)] text-slate-600'
+                  )}
+                >
+                  检查更新
+                </button>
+                <Switch
+                  checked={updateState?.enabled ?? false}
+                  onChange={(checked) => void setAutoUpdateEnabled(checked)}
+                  label="自动更新"
+                />
+              </div>
             </div>
           </Section>
 

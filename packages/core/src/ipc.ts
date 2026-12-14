@@ -3,6 +3,7 @@ import { z } from 'zod'
 export const IPC = {
   appPing: 'app:ping',
   appInfo: 'app:info',
+  appCheckUpdate: 'app:check-update',
 
   agentsList: 'agents:list',
   agentsRefresh: 'agents:refresh',
@@ -44,6 +45,8 @@ export const IPC = {
   settingsSetLaunchAtLogin: 'settings:set-launch-at-login',
   settingsGetNotifications: 'settings:get-notifications',
   settingsSetNotifications: 'settings:set-notifications',
+  settingsGetAutoUpdate: 'settings:get-auto-update',
+  settingsSetAutoUpdate: 'settings:set-auto-update',
 
   archiveImport: 'archive:import',
   archiveStatus: 'archive:status',
@@ -84,6 +87,7 @@ export const IPC = {
   evtChangesChanged: 'evt:changes:changed',
   evtSessionWaiting: 'evt:session:waiting',
   evtNotification: 'evt:notification',
+  evtUpdate: 'evt:update',
   evtEmbedLost: 'evt:embed:lost',
   evtEmbedHint: 'evt:embed:hint'
 } as const
@@ -218,6 +222,9 @@ export const notificationPrefsSchema = z.object({
   /** 会话异常退出时通知 */
   onError: z.boolean()
 })
+
+/** 自动更新开关 */
+export const autoUpdateEnabledSchema = z.boolean()
 
 export const changeSetIdSchema = z.object({ changeSetId: idSchema })
 

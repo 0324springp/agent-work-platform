@@ -18,6 +18,7 @@ import { stopAllFileActivity, startFileActivity } from './file-activity'
 import { importWorkBuddyChanges } from './changes/workbuddy'
 import { notifyChangesChanged } from './changes/service'
 import { notificationService } from './notifications'
+import { initAutoUpdater } from './updater'
 
 const log = createLogger('main')
 
@@ -116,6 +117,8 @@ if (!gotLock) {
     // 把持久化的开机自启偏好同步到系统登录项（含首次运行的默认值）
     syncLaunchAtLogin()
     startMaintenance()
+    // 自动更新：仅正式版通道启用，开发 / 预发布版本不参与（见 main/updater.ts）
+    initAutoUpdater()
     // 后台归档：不阻塞窗口显示
     void startArchiveService()
     // WorkBuddy 历史改动 → 只读 ChangeSet（无回滚）

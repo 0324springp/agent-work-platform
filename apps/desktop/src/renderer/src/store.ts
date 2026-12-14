@@ -9,6 +9,7 @@ import {
   type SessionRecord,
   type SessionsChangedEvent,
   type TerminalPrefs,
+  type UpdateState,
   type WorkspaceRecord
 } from '@awp/core'
 import { applyTheme, type ResolvedTheme } from './theme'
@@ -29,6 +30,8 @@ interface AppState {
   resolvedTheme: ResolvedTheme
   launchAtLogin: boolean
   notificationPrefs: NotificationPrefs
+  /** 自动更新状态（主进程推送） */
+  updateState: UpdateState | null
   loaded: boolean
   error: string | null
 
@@ -60,6 +63,8 @@ interface AppState {
   setResolvedTheme: (theme: ResolvedTheme) => void
   setLaunchAtLogin: (enabled: boolean) => Promise<void>
   setNotificationPrefs: (patch: Partial<NotificationPrefs>) => Promise<void>
+  setAutoUpdateEnabled: (enabled: boolean) => Promise<void>
+  checkForUpdate: () => Promise<void>
   setError: (message: string | null) => void
 }
 
@@ -68,6 +73,9 @@ function lastActive(openIds: string[], removed: string, activeId: string | null)
   if (activeId !== removed) return activeId
   return remaining.length > 0 ? (remaining[remaining.length - 1] ?? null) : null
 }
+
+/** 主进程推送的自动更新状态订阅（只订一次） */
+let unsubscribeUpdate: (() => void) | null = null
 
 export const useApp = create<AppState>((set, get) => ({
   agents: [],
@@ -82,11 +90,16 @@ export const useApp = create<AppState>((set, get) => ({
   resolvedTheme: 'dark',
   launchAtLogin: false,
   notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
+  updateState: null,
   loaded: false,
   error: null,
 
   init: async () => {
     try {
+      // 主进程随时可能推送更新状态（发现新版本 / 下载完成 / 检查失败）
+      if (!unsubscribeUpdate) {
+        unsubscribeUpdate = window.awp.onUpdate((state) => set({ updateState: state }))
+      }
       const [
         agents,
         workspaces,
@@ -94,7 +107,8 @@ export const useApp = create<AppState>((set, get) => ({
         terminalPrefs,
         appearance,
         launchAtLogin,
-        notificationPrefs
+        notificationPrefs,
+        updateState
       ] = await Promise.all([
         window.awp.agents.list(),
         window.awp.workspaces.list(),
@@ -102,7 +116,8 @@ export const useApp = create<AppState>((set, get) => ({
         window.awp.settings.getTerminal(),
         window.awp.settings.getAppearance(),
         window.awp.settings.getLaunchAtLogin(),
-        window.awp.settings.getNotifications()
+        window.awp.settings.getNotifications(),
+        window.awp.settings.getAutoUpdate()
       ])
       const running = sessions.find(
         (s) => s.status === 'running' || s.status === 'waiting'
@@ -116,6 +131,7 @@ export const useApp = create<AppState>((set, get) => ({
         resolvedTheme: applyTheme(appearance),
         launchAtLogin,
         notificationPrefs,
+        updateState,
         loaded: true,
         openIds: running ? [running.id] : [],
         activeId: running?.id ?? null
@@ -346,6 +362,24 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const saved = await window.awp.settings.setNotifications(next)
       set({ notificationPrefs: saved })
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  setAutoUpdateEnabled: async (enabled) => {
+    try {
+      const next = await window.awp.settings.setAutoUpdate(enabled)
+      set({ updateState: next })
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  checkForUpdate: async () => {
+    try {
+      const next = await window.awp.app.checkUpdate()
+      set({ updateState: next })
     } catch (error) {
       set({ error: String(error) })
     }

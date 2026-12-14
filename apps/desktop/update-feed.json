@@ -1,0 +1,5 @@
+{
+  "provider": "generic",
+  "url": "",
+  "note": "自动更新源（generic provider 的根地址）。留空 = 不启用自动更新，打包产物不含 latest.yml。填法示例：https://github.com/<owner>/<repo>/releases/latest/download（electron-updater 会在后面拼 /latest.yml 与安装包文件名）。改这里之后需要重新打包才会生效。"
+}
