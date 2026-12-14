@@ -43,3 +43,6 @@ docs/PROGRESS.md
 docs/TODO.md
 docs/RELEASE-CHECKLIST.md
 docs/CODE-SIGNING.md
+
+# 实机冒烟用的临时 profile 目录（scripts/smoke-gate.mjs）
+.tmp-smoke*/
