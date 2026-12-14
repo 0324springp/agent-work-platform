@@ -44,7 +44,10 @@ function createWindow(): void {
     title: 'AgentWorkPlatform',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      // sandbox: true —— 渲染进程没有 Node 能力，只能用 contextBridge 暴露的 API。
+      // 前提：preload 必须是 sandbox 安全的（不能 require zod 等非内置模块）。
+      // 通道常量因此从 '@awp/core/channels' 取，零依赖，见 packages/core/src/channels.ts。
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: false
