@@ -1,28 +1,33 @@
-# 安全模型（P1 第一轮：模型与基础设施）
+# 安全模型（P1 第二轮：接入、留痕与实机结论）
 
-> 本文是 P1「安全与可信」的第一轮产出。**这一轮只把模型、分类、校验和测试做成可单测的纯逻辑，
-> 运行时行为一个字都没改**：没有强制拦截、没有开 sandbox、没有改任何 UI 交互。
-> 理由很直接：能力闸门一旦直接接管全部通道，最先爆出来的就是功能回归。
-> 先把「模型 + 分类 + 校验 + 测试」钉死，下一轮再让它真正生效。
+> 本文在第一轮（P1 第一轮：模型与基础设施）之上续写。
+>
+> 第一轮只把模型、分类、校验和测试做成可单测的纯逻辑，运行时行为一个字都没改。
+> **本轮把闸门接进了主进程，但默认只记录不拦截**：所有判定结果写进本地审计日志，
+> 不阻断任何现有操作。理由很直接——直接接管全部通道最容易出的就是功能回归，
+> 先用真实使用数据看哪些操作被误判，再决定开拦截。
+>
+> 拦截与二次确认的逻辑是**完整实现**的，只是开关默认关着：下一轮可以直接打开，不用重写。
 
 ## 0. 本轮交付与边界
 
 | 交付物 | 落点 | 说明 |
 |---|---|---|
-| 三档能力模型 | §1 | read / write / destructive 三档，语义写进代码注释与本文 |
-| 通道能力登记表（单一数据源） | §2 | 79 条通道逐条登记，main 侧可按通道名查询 |
-| 路径校验库 | §3 | Windows 感知的路径归一化与包含关系判定，纯函数 |
-| 危险操作判定器 | §4 | 「通道名 + 参数」→ 结构化判定，纯函数 |
-| 单测 | §5 | 38 条新用例（含 1 条防漏登记的完整性断言） |
+| 闸门接入 | §5 | 挂在 `apps/desktop/src/main/ipc.ts` 的 `handle()` / `handleVoid()` 两个包装函数上 |
+| 审计留痕 | §6 | 本地 JSONL 日志，按天分片 + 轮转上限；一键导出诊断包 |
+| sandbox 实机结论 | §7 | **已开启** `sandbox: true`；查证中发现并修掉了一个会让应用直接变白的破坏点 |
+| 破坏性二次确认 | §8 | 渲染层弹框 + 主进程强制校验挑战令牌；默认关闭 |
+| 越界检查收敛 | §9 | `main/changes/{service,worktree}.ts` 改用 `packages/core/src/paths.ts` |
+| 开关与设置 | §5.3 | 设置页「安全」区 + 三个环境变量；默认值写在 core 里 |
+| 单测 | §10 | 新增 21 条（94 → 115，全绿） |
 
-**本轮明确没做**：不拦截任何 IPC 调用、不改 `apps/desktop/src/main/ipc.ts` 的注册逻辑、
-不开 `sandbox`、不弹任何确认框、不写审计日志。
-新增代码在主进程侧没有被任何地方 import（见 §7 的证明方式）。
+**本轮明确没做**：不开沙箱之外的额外内核隔离、不做 Agent 进程自身的权限收敛
+（见 §11，那是产品固有边界）、不碰 `archive:import-for-session` 死通道
+（见 §12）、不删任何测试、不放宽任何断言。
 
 ## 1. 三档能力模型
 
 档位描述的是「这条通道**能做什么**」，不是「要不要弹确认」。
-确认策略（严格 / 平衡 / 宽松）是下一轮的事，见 §6。
 
 | 档位 | 语义 | 判据 |
 |---|---|---|
@@ -39,110 +44,83 @@
 5. **读取工作区之外的路径**（尤其是别的 App 的私有数据目录）；
 6. **启动或嵌入第三方进程 / 窗口**（等于交出本机执行权）。
 
-第 6 条是本模型里最容易被质疑的一条，理由与取舍写在 §2.4「存疑清单」。
+### 1.2 本轮调整的四条通道（产品决定）
 
-### 1.2 为什么「启动第三方进程」算 destructive
+| 通道 | 第一轮 | 本轮 | 理由 |
+|---|---|---|---|
+| `sessions:start` | destructive | **write** | 用户显式点击启动，视为明确意图 |
+| `sessions:restart` | destructive | **write** | 用户显式点击重启，视为明确意图 |
+| `sessions:relaunch` | destructive | **write** | 用户显式点击「重启应用」，视为明确意图 |
+| `activity:clear` | destructive | **write** | 用户显式点击清空，视为明确意图 |
 
-Agent 是用户自己装的第三方程序。一旦被拉起，它就是一个**以当前用户权限运行的普通进程**：
-能读写整块硬盘、能联网、能再拉子进程。
-应用层再怎么设闸门，也拦不住已经跑起来的 Agent —— 这是产品的固有边界，§6 有完整说明。
-所以「启动它」这个动作本身就是一次权限授予，必须落在可确认、可留痕的档位上。
+这四条放宽了 §1.1 第 6 条（启动第三方进程）的适用面——**这是产品决定，不是模型推导**，
+所以在 `packages/core/src/capabilities.ts` 的登记理由里逐条写明了。
+改动集中在登记表这一处，后续要改回去也是改这一处。
+
+影响：destructive 通道从 17 条降到 13 条；`sessions:start` 这类高频路径不会再触发确认弹窗。
 
 ## 2. 通道能力登记表
 
 ### 2.1 单一数据源
 
 数据源只有一个：`packages/core/src/capabilities.ts`（`CAPABILITY_REGISTRY`）。
-其他任何地方都不允许另存一份通道 → 等级的映射。
 
 | 位置 | 角色 |
 |---|---|
-| `packages/core/src/capabilities.ts` | **唯一数据源**：通道 → 等级 + 理由 + 路径参数声明 |
+| `packages/core/src/channels.ts` | 通道名常量（**零依赖**，preload 专用，见 §7） |
+| `packages/core/src/capabilities.ts` | 通道 → 等级 + 理由 + 路径参数声明 |
 | `packages/core/src/operations.ts` | 判定器：读登记表 + 做参数级检查 |
+| `packages/core/src/gate.ts` | 闸门开关语义、判定结论、确认协议（纯函数） |
 | `packages/core/src/paths.ts` | 路径校验库 |
-| `apps/desktop/src/main/permissions.ts` | main 侧适配层：把登记表接到本机事实上（工作区根、链接解析器） |
+| `apps/desktop/src/main/gate.ts` | main 侧闸门：读设置、判定、留痕、发挑战 |
+| `apps/desktop/src/main/permissions.ts` | main 侧适配层：把登记表接到本机事实上 |
 
-### 2.2 使用方式
+### 2.2 通道数（已订正）
 
-` 渲染层 / 主进程通用（纯逻辑，无副作用）：
-
-```ts
-import {
-  capabilityOf,          // 通道 → 登记对象（未登记返回 null）
-  capabilityLevelOf,     // 通道 → 'read' | 'write' | 'destructive'
-  isRegisteredChannel,   // 通道在 main 侧是否真的被注册 / 引用
-  listChannelDefinitions,// 列出某档的全部通道
-  capabilityDistribution // 各档通道数
-} from '@awp/core'
-```
-
-` 主进程侧（本轮新增 `apps/desktop/src/main/permissions.ts`，**尚未接线**）：
-
-```ts
-import {
-  channelCapability,       // 按通道名查登记
-  channelCapabilityLevel,  // 按通道名查等级
-  isChannelRegistered,
-  buildOperationContext,   // 组装工作区根 / 应用数据根 / realpath
-  evaluateChannelCall      // 判定一次调用要不要拦、要不要确认
-} from './permissions'
-
-const verdict = evaluateChannelCall(IPC.gitDiff, { repoId, path })
-```
-
-### 2.3 分布统计
-
-按代码重数（`packages/core/src/ipc.ts` 为准）：**invoke 67 条 + 事件 12 条 = 79 条**。
-计划文档 §3.5 里写的是「75 条 = invoke 64 + 事件 11」，那是上一轮的旧数字；
-本轮以代码为准重新数过，并按 §5 的断言锁住。
+**84 条 = invoke 72 + 事件 12**（第一轮是 79 = invoke 67 + 事件 12，
+本轮新增 5 条 `security:*` 治理通道）。preload 暴露其中 **71 条 invoke**，
+唯一没暴露的是已知死通道 `archive:import-for-session`（见 §12）。
 
 | 档位 | 数量 | 占比 |
 |---|---|---|
-| `read` | 39 | 49.4% |
-| `write` | 23 | 29.1% |
-| `destructive` | 17 | 21.5% |
-| **合计** | **79** | 100% |
+| `read` | 40 | 47.6% |
+| `write` | 31 | 36.9% |
+| `destructive` | 13 | 15.5% |
+| **合计** | **84** | 100% |
 
-**destructive（17 条）**：`workspaces:remove`、`sessions:start`、`sessions:stop`、`sessions:restart`、
-`sessions:relaunch`、`sessions:remove`、`sessions:embed-start`、`archive:import`、`archive:remove`、
-`archive:import-for-session`、`activity:clear`、`changes:accept-file`、`changes:revert-file`、
-`changes:accept-hunk`、`changes:revert-hunk`、`git:commit`、`git:revert-file`
+**destructive（13 条）**：`workspaces:remove`、`sessions:stop`、`sessions:remove`、
+`sessions:embed-start`、`archive:import`、`archive:remove`、`archive:import-for-session`、
+`changes:accept-file`、`changes:revert-file`、`changes:accept-hunk`、`changes:revert-hunk`、
+`git:commit`、`git:revert-file`
 
-**write（23 条）**：`app:check-update`、`agents:refresh`、`workspaces:create`、`workspaces:pick`、
-`sessions:create`、`sessions:rename`、`sessions:thumb-bind`、`sessions:thumb-update`、
-`sessions:thumb-unbind`、`sessions:embed-update`、`sessions:embed-detach`、`sessions:embed-visible`、
-`sessions:save-transcript`、`pty:write`、`pty:resize`、`settings:set-terminal`、`settings:set-appearance`、
-`settings:set-launch-at-login`、`settings:set-notifications`、`settings:set-auto-update`、
-`archive:link-session`、`archive:unlink-session`、`changes:refresh`
+**write（31 条）**：`app:check-update`、`agents:refresh`、`workspaces:create`、`workspaces:pick`、
+`sessions:create`、`sessions:start`、`sessions:restart`、`sessions:relaunch`、`sessions:rename`、
+`sessions:thumb-bind`、`sessions:thumb-update`、`sessions:thumb-unbind`、`sessions:embed-update`、
+`sessions:embed-detach`、`sessions:embed-visible`、`sessions:save-transcript`、`pty:write`、`pty:resize`、
+`settings:set-terminal`、`settings:set-appearance`、`settings:set-launch-at-login`、
+`settings:set-notifications`、`settings:set-auto-update`、`archive:link-session`、`archive:unlink-session`、
+`activity:clear`、`changes:refresh`、`security:set-settings`、`security:export-diagnostics`、
+`security:reveal-diagnostics`、`security:approve`
 
-**read（39 条）**：`app:ping`、`app:info`、`agents:list`、`workspaces:list`、`workspaces:reveal`、
+**read（40 条）**：`app:ping`、`app:info`、`agents:list`、`workspaces:list`、`workspaces:reveal`、
 `sessions:list`、`sessions:get`、`sessions:focus-window`、`sessions:scrollback`、
 `settings:get-*`（5 条）、`archive:status`、`archive:sessions`、`archive:events`、`archive:search`、
 `archive:stats`、`history:list`、`history:events`、`activity:list`、`changes:list`、`changes:get`、
-`git:repos`、`git:status`、`git:diff`，以及 12 条 `evt:*` 事件。
+`git:repos`、`git:status`、`git:diff`、`security:get-settings`，以及 12 条 `evt:*` 事件。
 
-### 2.4 存疑清单（需要人工确认）
+### 2.3 本轮新增的 5 条治理通道
 
-下面这些是我按上面的判据判出来的，但**存在合理的另一种判法**，
-影响的是下一轮闸门的覆盖范围与确认弹窗的密度，建议人工过一遍再接线。
-
-| 通道 | 当前判定 | 存疑点 | 建议的人工确认方式 |
-|---|---|---|---|
-| `sessions:start` / `sessions:restart` / `sessions:relaunch` | destructive | 计划 §3.5 的首批清单里没有它们（首批是 `git:commit`、`git:revert-file`、`changes:revert-*`、`changes:accept-*`、`sessions:remove`、`sessions:stop`）。若按「用户点一下就该能跑」的体验标准，这三条更接近 `write` | 问产品：拉起第三方 Agent 需不需要确认？需要的话，会话启动路径上会多一个弹窗 |
-| `sessions:embed-start` | destructive | 嵌入第三方 GUI 窗口算「启动/嵌入第三方窗口」；但 `embed-update` / `embed-detach` / `embed-visible` 我判成了 `write` | 确认「嵌入」与「调整已有嵌入」的界线 |
-| `pty:write` | write | 严格讲它能让已在运行的 Agent 执行任意命令；但终端输入是用户的显式意图，逐字弹确认不可接受 | 确认「严格档」下是否单独管住 `pty:write` |
-| `activity:clear` | destructive | 清空活动记录不可恢复，但它是「一键清空」，弹确认会很烦 | 确认是否降为 `write`（只在严格档下确认） |
-| `workspaces:reveal` | read | 它会启动 `explorer.exe`。按第 6 条字面理解可以算 destructive | 确认「打开资源管理器」是否算启动外部程序 |
-| `sessions:focus-window` / `sessions:thumb-*` | read / write | 对第三方窗口置焦、绑定缩略图，不注入输入 | 确认与 `embed-start` 的界线 |
-| `changes:accept-file` / `changes:accept-hunk` | destructive | 代码上 accept **不写盘**（只写审阅状态），语义后果是「让 Agent 已经写下的改动留在磁盘上」。为了和计划首批清单一致，我按破坏性处理 | 确认「accept」是否需要二次确认 |
-| `app:check-update` | write | 它会下载并落盘更新包到 `%LOCALAPPDATA%`，按第 4 条字面理解可以算 destructive | 确认应用自身的数据目录写权限是否单独开一档 |
-| `settings:set-launch-at-login` | write | 它改注册表启动项，算系统设置变更 | 确认是否需要单独提示 |
-| `archive:import-for-session` | destructive（`registered: false`） | 常量已定义但 main 从未注册，是已知死通道。本轮只登记不修 | 决定是删常量还是接上实现 |
+| 通道 | 档位 | 用途 |
+|---|---|---|
+| `security:get-settings` | read | 读取闸门开关（已合并环境变量覆盖） |
+| `security:set-settings` | write | 修改闸门开关 |
+| `security:export-diagnostics` | write | 在应用数据目录下生成本地诊断包 zip |
+| `security:reveal-diagnostics` | write | 在文件管理器里定位诊断包（限诊断包目录内） |
+| `security:approve` | write | 确认一次破坏性操作（主进程校验挑战令牌） |
 
 ## 3. 路径校验库
 
-落点：`packages/core/src/paths.ts`。纯函数，不 import `node:path` / `node:fs` / `electron`
-（renderer 也会引用 `@awp/core`，引入 node 内建模块会直接破坏 web 侧构建）。
+落点：`packages/core/src/paths.ts`。纯函数，不 import `node:path` / `node:fs` / `electron`。
 
 ### 3.1 API
 
@@ -155,235 +133,433 @@ isPathInside(child, root, opts)    // 布尔版
 assertInsideRoot(child, root, opts)// 越界抛错，文案沿用既有的「路径越界」
 ```
 
-`options` 里可以传 `flavor`（'win32' / 'posix'）、`caseSensitive`、以及 `realpath` 解析器。
-**不传 `realpath` 时只做词法判定**，结果里 `linkVerified=false`，表示「链接没验证过」。
-
 ### 3.2 覆盖的 Windows 陷阱
 
-| 陷阱 | 判定行为 | 对应测试（`tests/workspace-paths.test.ts`） |
-|---|---|---|
-| 大小写不敏感 | 比较键一律小写，`C:\Work\Demo` ≡ `c:\work\demo` | 大小写不敏感：同一路径的不同大小写视为同一个路径 |
-| `..` 逃逸 | 归一化时上跳，逃出根即判 `outside-root` | `..` 逃逸：工作区内部的 `..` 会被归一，向上逃出根目录直接判越界 |
-| UNC 路径 | 同一 server+share 才算根内；换 share / 换服务器 / 与盘符混用 → `unc-mismatch` | UNC 路径：同一个 share 内算工作区内，换 share / 换服务器 / 与盘符混用都判越界 |
-| junction / symlink 指向工作区外 | 注入 `realpath` 后按真实路径判定 → `link-escape`；没注入时不假装知道 | junction / symlink 指向工作区外：解析真实路径后判为 link-escape ／ 没有 realpath 时不做链接判定，但结果会标注「链接未验证」 |
-| 盘符不同 | `different-volume` | 盘符不同：判定为 different-volume |
-| 尾部分隔符 | 归一化时去掉（`C:\ws\` ≡ `C:\ws`） | 分隔符与末尾分隔符归一：同一目录的几种写法等价 |
-| 前缀陷阱 | `C:\ws-evil` 不算在 `C:\ws` 内 | 前缀陷阱：ws-evil 不算在 ws 内 |
-| 短路径 / 8.3 名 | 检出 `PROGRA~1` 这类名字；没有 `realpath` 时 **fail-closed**（`short-name-unresolved`），解析长名后才放行 | 8.3 短名：解析长名之前 fail-closed，解析之后按真实路径判定 |
-| 同一路径不同写法 | `\?\C:\ws\b`、`C:/ws/b`、`C:\ws\.\b`、`C:\ws\a\..\b`、末尾的点与空格 → 同一个键 | 同一路径的不同写法归一到同一个键 |
-| NTFS 备用数据流 | `file.txt:stream` 直接拒绝 | NTFS 备用数据流：直接拒绝 |
-| Win32 保留设备名 | `NUL` / `CON` / `COM1` 直接拒绝 | Win32 保留设备名：直接拒绝 |
-| 相对路径 / 盘符相对路径 | `src\a.ts`、`C:src\a.ts` 都不是绝对路径 → `not-absolute` | 相对路径与盘符相对路径都不算绝对路径 |
-| POSIX 语义 | 同一套代码在 posix 下 `/home/ws` 与 `/home/ws2` 也分得开 | posix 语义：`/home/ws` 与 `/home/ws2` 要分得开 |
+| 陷阱 | 判定行为 |
+|---|---|
+| 大小写不敏感 | 比较键一律小写，`C:\Work\Demo` ≡ `c:\work\demo` |
+| `..` 逃逸 | 归一化时上跳，逃出根即判 `outside-root` |
+| UNC 路径 | 同一 server+share 才算根内；换 share / 换服务器 / 与盘符混用 → `unc-mismatch` |
+| junction / symlink 指向工作区外 | 注入 `realpath` 后按真实路径判定 → `link-escape`；没注入时不假装知道 |
+| 盘符不同 | `different-volume` |
+| 尾部分隔符 | 归一化时去掉（`C:\ws\` ≡ `C:\ws`） |
+| 前缀陷阱 | `C:\ws-evil` 不算在 `C:\ws` 内 |
+| 短路径 / 8.3 名 | 检出 `PROGRA~1` 这类名字；没有 `realpath` 时 **fail-closed** |
+| 同一路径不同写法 | `\\?\C:\ws\b`、`C:/ws/b`、`C:\ws\.\b`、`C:\ws\a\..\b` → 同一个键 |
+| NTFS 备用数据流 | `file.txt:stream` 直接拒绝 |
+| Win32 保留设备名 | `NUL` / `CON` / `COM1` 直接拒绝 |
+| 相对路径 / 盘符相对路径 | `src\a.ts`、`C:src\a.ts` 都不是绝对路径 → `not-absolute` |
+| POSIX 语义 | 同一套代码在 posix 下 `/home/ws` 与 `/home/ws2` 也分得开 |
 
-### 3.3 与仓库既有归一化的关系
+### 3.3 已知限制（Windows 上防不住 / 会误拒的情况）
 
-没有另写一套：新库的语义是既有实现的**超集**，并把三处重复实现收敛到一处。
-
-| 既有实现 | 新库的对应物 | 本轮处理 |
-|---|---|---|
-| `apps/desktop/src/main/changes/repos.ts:13` `normalize()` | `pathKey()` | 未改（下一轮随闸门一起收敛） |
-| `apps/desktop/src/main/changes/service.ts:245` `assertInside()` | `checkPathInside()` | 未改（同上） |
-| `apps/desktop/src/main/changes/worktree.ts:110,163` 越界检查 | `checkPathInside()` | 未改（同上） |
-| `packages/core/src/waiting.ts:31` `normalizeWorkspacePath()` | `slashNormalizedKey()` | **已收敛**：实现搬到 `paths.ts`，`waiting.ts` 改为调用，语义逐字不变（有回归测试锁住） |
-
-### 3.4 已知限制（Windows 上防不住 / 会误拒的情况）
-
-如实写清楚，不假装能解决：
-
-1. **硬链接**：工作区里一个硬链接指向工作区外的同一个 inode。词法判定认为它在工作区内，实际写的是工作区外那个文件。**要防住必须逐个查 hardlink 数量**，代价与跨卷语义都不划算，本轮不做。
-2. **TOCTOU**：检查通过之后、真正写入之前，攻击者（或另一个进程）把目录换成 junction。注入 `realpath` 能把窗口缩小，但消不掉。
-3. **8.3 短名的判定是启发式的**：按「主名以 `~数字` 结尾」识别，可能把 `note~1.txt` 这类普通文件名误判成短名 —— 方向是误拒（安全），不是误放。
-4. **SUBST / 驱动器映射**：`subst X: C:\ws` 之后 `X:` 与 `C:` 在系统里其实是同一个目录，我们的「不同盘符 → 越界」会误拒。方向是误拒。
-5. **UNC 与本地盘符不互认**：`\\localhost\c$\ws` 和 `C:\ws` 指向同一目录，但属于不同命名空间，判定按不同根处理（误拒）。
+1. **硬链接**：工作区里一个硬链接指向工作区外的同一个 inode。词法判定认为它在工作区内，
+   实际写的是工作区外那个文件。要防住必须逐个查 hardlink 数量，代价与跨卷语义都不划算。
+2. **TOCTOU**：检查通过之后、真正写入之前，目录被换成 junction。注入 `realpath` 能把窗口缩小，但消不掉。
+3. **8.3 短名的判定是启发式的**：按「主名以 `~数字` 结尾」识别，可能把 `note~1.txt` 误判成短名——
+   方向是误拒（安全），不是误放。
+4. **SUBST / 驱动器映射**：`subst X: C:\ws` 之后 `X:` 与 `C:\` 其实是同一个目录，
+   「不同盘符 → 越界」会误拒。
+5. **UNC 与本地盘符不互认**：`\\localhost\c$\ws` 和 `C:\ws` 指向同一目录，但属于不同命名空间。
 6. **卷影副本 / 挂载点 / ReFS 卷内目录**同 4、5，误拒。
-7. **超过 260 字符的路径**：应用层按字符串判定，真实文件系统行为取决于系统长路径策略与具体 API。
+7. **超过 260 字符的路径**：应用层按字符串判定，真实行为取决于系统长路径策略。
 8. **保留设备名只覆盖常见集合**（CON/PRN/AUX/NUL/COM1-9/LPT1-9/CONIN$/CONOUT$）。
-   其它 Win32 特殊命名空间（`\\.\` 设备路径）我们按「去掉前缀后判定」处理，不做真正的设备语义解析。
 
 ## 4. 危险操作判定器
 
 落点：`packages/core/src/operations.ts`。纯函数、不依赖 Electron、不读数据库、不看全局状态。
 
-### 4.1 接口形态
-
 ```ts
-export interface OperationContext {
-  workspaceRoot?: string | null   // 当前工作区根
-  appDataRoot?: string | null     // 应用数据目录（默认可写根）
-  repoRoot?: string | null        // git 仓库根
-  extraRoots?: string[]           // 额外允许根
-  realpath?: (path: string) => string // junction/symlink 解析器
-  flavor?: 'win32' | 'posix'
-  caseSensitive?: boolean
-}
-
 export interface OperationVerdict {
   channel: string
-  known: boolean                  // 通道是否已登记
-  baseCapability: CapabilityLevel // 登记表给的档
-  capability: CapabilityLevel     // 综合判定后的档（越界会升到 destructive）
-  requiresConfirmation: boolean   // 是否需要二次确认
-  outsideRoots: boolean           // 是否触及允许根之外的路径
-  reasons: OperationReason[]      // 结构化原因：code / severity / message / path
-  paths: OperationPath[]          // 涉及的路径：参数名、原始值、归一化后的绝对路径、是否在根内
+  known: boolean
+  baseCapability: CapabilityLevel
+  capability: CapabilityLevel
+  requiresConfirmation: boolean
+  outsideRoots: boolean
+  reasons: OperationReason[]
+  paths: OperationPath[]
 }
 
-export function classifyOperation(
-  channel: string,
-  args: unknown,
-  context: OperationContext = {}
-): OperationVerdict
+export function classifyOperation(channel, args, context = {}): OperationVerdict
 ```
 
-### 4.2 真实调用示例
+判定规则：
 
-```ts
-// 渲染层要读某个文件的 diff，但路径参数是从渲染层来的
-const verdict = classifyOperation(
-  IPC.gitDiff,
-  { repoId: 'a1b2c3', path: '..\\..\\Windows\\System32\\config' },
-  { repoRoot: 'C:\\work\\repo', realpath: (p) => realpathSync.native(p) }
-)
-
-verdict.baseCapability     // 'read'      ← 登记表里这条通道本来是只读
-verdict.capability         // 'destructive'← 路径逃出仓库根，升级
-verdict.requiresConfirmation // true
-verdict.outsideRoots       // true
-verdict.reasons            // [{ code: 'capability-read', severity: 'info', ... },
-                          //  { code: 'path-escape',   severity: 'block',
-                          //    message: '路径越界：C:\\Windows\\System32\\config 不在 C:\\work\\repo 内',
-                          //    path: 'C:\\Windows\\System32\\config' }]
-verdict.paths              // [{ argument: 'path', raw: '..\\..\\Windows\\System32\\config',
-                          //   resolved: 'C:\\Windows\\System32\\config',
-                          //   scope: 'repo-relative', access: 'read', inside: false }]
-```
-
-### 4.3 判定规则
-
-1. **查登记表**拿这条通道的基线档；查不到 → fail-closed，直接按 `destructive` 处理并给 `unknown-channel` 原因。
+1. **查登记表**拿基线档；查不到 → fail-closed，直接按 `destructive` 处理并给 `unknown-channel`。
 2. **按通道声明的 `pathArgs`** 做参数级检查：`workspace-root`（建立根，不与既有根比）、
    `workspace-relative` / `repo-relative`（拼到对应根上再判定）、`absolute`（必须落在允许根内）。
 3. 任何一条路径检查不是「在根内」，就把结果升到 `destructive`；
-   找不到根、路径不是绝对路径、8.3 短名没解析长名 —— 一律按「无法确认」升档，不放行。
+   找不到根、路径不是绝对路径、8.3 短名没解析长名——一律按「无法确认」升档，不放行。
 
-结论码：`path-inside`、`path-escape`、`path-outside-root`、`different-volume`、`unc-mismatch`、
-`not-absolute`、`alternate-data-stream`、`reserved-device-name`、`short-name-unresolved`、
-`link-escape`、`root-unknown`、`unknown-channel`，以及 `capability-read` / `capability-write` /
-`capability-destructive` 三条基线说明。
+## 5. 闸门接入方式
 
-## 5. 单测
+### 5.1 挂在哪一层
 
-新增 38 条用例（`pnpm test` 从 56 → 94，全绿）：
+接入点是 `apps/desktop/src/main/ipc.ts` 的两个包装函数——`handle()` 与 `handleVoid()`。
+**没有在 84 个 handler 里各写一遍**。
+
+```ts
+function handle<S extends z.ZodType>(channel, schema, handler): void {
+  ipcMain.handle(channel, async (event, raw) => {
+    const parsed = schema.safeParse(raw)
+    if (!parsed.success) throw new Error(`参数校验失败 (${channel}): ${parsed.error.message}`)
+    // 能力闸门：所有通道统一在这里过一次判定
+    const guard = guardChannelCall(channel, parsed.data)
+    if (guard.errorMessage) { log.warn('闸门拒绝调用', {...}); throw new Error(guard.errorMessage) }
+    try { return await handler(parsed.data, event) } catch (error) { ... }
+  })
+}
+```
+
+判定顺序：**zod 参数校验 → 闸门判定 → 业务 handler**。
+闸门拿到的永远是校验过的参数；参数不合法时不会产生审计记录（那不是一次「能力判定」）。
+
+主进程侧的实现分布在：
+
+| 文件 | 职责 |
+|---|---|
+| `apps/desktop/src/main/gate.ts` | 读开关、组装上下文、判定、写审计、签发/校验确认挑战 |
+| `apps/desktop/src/main/audit.ts` | 审计日志的目录绑定（落在应用数据目录） |
+| `apps/desktop/src/main/audit-store.ts` | 存储与轮转逻辑（不依赖 electron，可直接单测） |
+
+### 5.2 判定结果怎么用
+
+| 判定动作 | 含义 | 默认（observe）下 | enforce 打开后 |
+|---|---|---|---|
+| `allow` | 放行 | 放行 | 放行 |
+| `block` | 主进程直接拒绝 | 放行（只记录） | 拒绝 |
+| `require-confirmation` | 需要用户确认 | 放行（只记录） | 需要有效确认令牌 |
+
+「拦截」的实现是完整的：`block` 会抛错并让 IPC 调用失败；
+`require-confirmation` 会签发一个一次性挑战，没有令牌的一律拒绝（见 §8）。
+
+### 5.3 开关语义与默认值
+
+开关定义在 `packages/core/src/gate.ts`（单一数据源），持久化在应用设置表 `security.gate`。
+
+| 开关 | 默认值 | 作用 | 环境变量 |
+|---|---|---|---|
+| `audit` | **开** | 每次能力判定都写审计日志 | `AWP_GATE_AUDIT=0\|1` |
+| `enforce` | **关** | 路径越界 / 未登记通道的调用被主进程直接拒绝 | `AWP_GATE_ENFORCE=0\|1` |
+| `requireConfirmation` | **关** | 破坏性档的调用必须带有效确认令牌 | `AWP_GATE_REQUIRE_CONFIRMATION=0\|1` |
+
+优先级：**环境变量 > 持久化设置 > 默认值**。环境变量用于「临时强制开启一次」，
+不污染用户保存的设置。
+
+开关组合出的档位（写进审计日志的 `mode` 字段）：
+
+| mode | audit | enforce | requireConfirmation |
+|---|---|---|---|
+| `observe` | 开 | 关 | 关（**默认**） |
+| `enforce` | 开 | 开 | 关 |
+| `confirm` | 开 | 关 | 开 |
+| `enforce+confirm` | 开 | 开 | 开 |
+
+设置页「安全」区可以直接调三个开关（`apps/desktop/src/renderer/src/components/SettingsPanel.tsx`），
+并在同一区域一键导出诊断包。
+
+## 6. 审计留痕
+
+### 6.1 位置与格式
+
+落在**既有的应用数据目录体系**下，不新造路径：
+
+```
+%APPDATA%/AgentWorkPlatform/data/logs/audit-YYYY-MM-DD.log
+```
+
+一行一条 JSON（JSONL），字段如下：
+
+| 字段 | 含义 |
+|---|---|
+| `ts` | ISO 时间（UTC） |
+| `channel` | 通道名 |
+| `capability` | 综合判定后的等级 |
+| `baseCapability` | 登记表里的基线等级 |
+| `action` | `allow` / `block` / `require-confirmation` |
+| `mode` | 当时的闸门档位（observe / enforce / confirm / enforce+confirm） |
+| `reasons` | 原因码数组（如 `["capability-read","path-escape"]`） |
+| `messages` | 面向人的说明 |
+| `paths[]` | 涉及的路径：参数名、原始值、归一化后的绝对路径、**是否在根内**（`inside`）、判定用的根 |
+| `outsideRoots` | 是否触及允许根之外的路径 |
+| `confirmed` | 本次调用是否带着有效确认 |
+| `switches` | 当时的三个开关状态 |
+
+真实样例（实机跑出来的，未经改写）：
+
+```json
+{"ts":"2026-12-14T03:54:04.977Z","channel":"security:get-settings","capability":"read","baseCapability":"read","action":"allow","mode":"observe","reasons":["capability-read"],"messages":["读取能力闸门的开关状态"],"paths":[],"outsideRoots":false,"confirmed":false,"switches":{"audit":true,"enforce":false,"requireConfirmation":false}}
+{"ts":"2026-12-14T03:54:06.743Z","channel":"git:diff","capability":"destructive","baseCapability":"read","action":"allow","mode":"observe","reasons":["capability-read","path-escape"],"messages":["读取单个文件的 diff；路径相对仓库根，必须落在仓库内","路径越界：D:\work\Windows\System32\config 不在 D:\work\code\AgentWorkPlatform 内"],"paths":[{"argument":"path","raw":"..\..\Windows\System32\config","resolved":"D:\work\Windows\System32\config","scope":"repo-relative","access":"read","inside":false,"root":"D:\work\code\AgentWorkPlatform"}],"outsideRoots":true,"confirmed":false,"switches":{"audit":true,"enforce":false,"requireConfirmation":false}}
+{"ts":"2026-12-14T03:54:07.180Z","channel":"git:diff","capability":"destructive","baseCapability":"read","action":"block","mode":"enforce","reasons":["capability-read","path-escape"],"messages":["读取单个文件的 diff；路径相对仓库根，必须落在仓库内","路径越界：D:\work\Windows\System32\config 不在 D:\work\code\AgentWorkPlatform 内"],"paths":[{"argument":"path","raw":"..\..\Windows\System32\config","resolved":"D:\work\Windows\System32\config","scope":"repo-relative","access":"read","inside":false,"root":"D:\work\code\AgentWorkPlatform"}],"outsideRoots":true,"confirmed":false,"switches":{"audit":true,"enforce":true,"requireConfirmation":false}}
+{"ts":"2026-12-14T03:54:07.232Z","channel":"sessions:stop","capability":"destructive","baseCapability":"destructive","action":"require-confirmation","mode":"enforce+confirm","reasons":["capability-destructive"],"messages":["强制结束会话进程树"],"paths":[],"outsideRoots":false,"confirmed":false,"switches":{"audit":true,"enforce":true,"requireConfirmation":true}}
+```
+
+### 6.2 轮转与上限
+
+三条规则叠加，**日志总量有硬上限**（`apps/desktop/src/main/audit-store.ts`）：
+
+1. 单文件上限 **2 MiB**，超了轮转：当前文件 → `.1`，原 `.1` → `.2`……
+2. 每天最多留 **5 个**轮转文件（`.1` ~ `.5`），超出的直接删。
+3. 只保留最近 **14 天**的日志，更早的连同轮转文件一起删。
+
+单文件上限、单日文件数、保留天数都可以调（`writeAuditRecordTo(dir, record, { maxFileBytes, maxFilesPerDay })`），
+单测里就是用小上限验证轮转行为的（`tests/audit-log.test.ts`）。
+
+### 6.3 一键导出诊断包
+
+设置页「安全 → 诊断包 → 导出」，对应 `security:export-diagnostics` 通道。
+
+- 产物：`%APPDATA%/AgentWorkPlatform/data/diagnostics/awp-diagnostics-YYYYMMDD-HHMMSS.zip`
+- 内容：`manifest.json`（版本、Electron/Node/Chrome 版本、平台、闸门开关、审计统计、
+  数据库 schema 版本、工作区/会话计数、Agent 体检结果）+ `logs/app-*.log` + `logs/audit-*.log`
+- **不含**：数据库内容、会话记录、终端回滚
+- 脱敏：用户目录替换成 `%USERPROFILE%`；形如 `key/token/secret/password` 的赋值替换成 `<redacted>`
+- **不自动上传**：生成在本地，是否发送由用户自己决定
+- 历史上限：最多保留 5 个诊断包，超出删最旧的
+
+zip 由 `apps/desktop/src/main/zip.ts` 自己写（只用 `node:zlib`，不引第三方库——
+electron-builder / archiver 是打包期依赖，不会进发布产物，运行时不能用）。
+`tests/zip.test.ts` 校验了 CRC-32 与标准校验值一致、zip 结构正确且能还原原始内容。
+
+## 7. sandbox 实机结论
+
+### 7.1 结论
+
+**已开启**：`apps/desktop/src/main/index.ts` 从 `sandbox: false` 改为 `sandbox: true`。
+
+### 7.2 查证方式（不假设）
+
+用真实运行的 Electron 应用验证，驱动方式是 CDP（`scripts/smoke-gate.mjs`）：
+应用带 `--remote-debugging-port` 启动，脚本连上渲染进程直接调 `window.awp.*`，
+走的是真实的 preload → IPC → 主进程链路。
+
+### 7.3 查出来的破坏点（唯一一个，但致命）
+
+**预编译 preload 在 sandbox 下不能 `require` 非内置模块。**
+Electron 的 sandbox preload 只提供 `electron` / `events` / `timers` / `url` 这几个可 require 的模块。
+
+而第一轮结束时，打包产物的 preload 是这样的：
+
+```js
+let electron = require("electron");
+let zod = require("zod");        // ← sandbox 下直接抛错
+```
+
+原因：preload 从 `@awp/core` 根入口取通道常量 `IPC`，而根入口依赖 `zod`。
+**后果不是「某个功能坏了」，而是整个应用是坏的**：preload 在加载时抛错，
+`contextBridge.exposeInMainWorld` 根本没机会执行，`window.awp` 是 undefined，渲染层一片空白。
+
+**反证实验**（实机）：把构建产物的 preload 改成带 `require("zod")` 的版本，
+用 `sandbox: true` 启动应用，CDP 读到的结果是：
+
+```json
+{ "typeofAwp": "undefined", "invokeError": "Cannot read properties of undefined (reading 'app')", "bodyText": "" }
+```
+
+同一份代码在 `sandbox: false` 下完全正常——主进程日志照常打印「IPC 已注册」「托盘已创建」，
+坏掉的只有渲染进程。这个反证实验就是「为什么必须改 preload」的判据。
+
+### 7.4 修法
+
+把通道常量拆成一个**零依赖**的模块：
+
+- 新增 `packages/core/src/channels.ts`：只放通道名常量，**不 import 任何东西**（连 zod 都没有）
+- `packages/core/src/ipc.ts` 改为 `export { IPC } from './channels'`——主进程侧的 import 路径不变
+- `packages/core/package.json` 增加子路径导出 `"./channels"`
+- `apps/desktop/src/preload/index.ts` 改为从 `@awp/core/channels` 取通道名，
+  对 `@awp/core` 根入口只保留 `import type`（编译后完全擦除，不产生运行时依赖）
+
+打包产物从 27.72 kB 降到 10.72 kB，`require` 只剩一行：
+
+```js
+let electron = require("electron");
+```
+
+`tests/sandbox-preload.test.ts` 把这条约束锁死（通道常量模块不得出现 import / require；
+preload 不得对 `@awp/core` 根入口做运行时 import；preload 不得引入 node 内建模块）。
+
+### 7.5 实机验证结果
+
+在 `sandbox: true` 下跑完整冒烟（`scripts/smoke-gate.mjs`，全绿）：
+
+| 验证项 | 方式 | 结果 |
+|---|---|---|
+| preload 暴露 `window.awp` | CDP 求值 `typeof window.awp` | `object` ✓ |
+| preload → IPC 往返 | `window.awp.app.info()` | 返回版本、Electron/Node/Chrome 版本 ✓ |
+| 工作区 | `workspaces:create` → `workspaces:list` | ✓ |
+| 新建会话（CLI Agent，走 node-pty） | `sessions:create` + `sessions:start` | 会话进入 running ✓ |
+| 终端输出落盘 | 检查 `data/scrollback/*.log` | 3.9 KB / 11.2 KB 真实 PTY 输出 ✓ |
+| 停止会话 | `sessions:stop` | ✓ |
+| 审阅 diff 路径 | `changes:list`、`git:repos`、`git:status` | ✓ |
+| node-pty | 主进程 spawn + scrollback 落盘 | ✓ 不受影响（主进程不沙箱化） |
+| Rust bridge | 应用日志 | 「启动 agent-bridge」「agent-bridge 0.1.0 listening on pipe」✓ |
+| GUI（window 模式）会话 | `sessions:create` + `sessions:start`（workbuddy） | 会话 running，pid 23656 ✓ |
+| 通知 / 托盘 | 应用日志 | 「托盘已创建」✓ |
+| 窗口嵌入 / 缩略图 | `sessions:embedStart` / `sessions:thumbBind` | 调用成功返回 false / null——因为 Agent 窗口 8 秒内还没出 hwnd，**不是 sandbox 问题**；这两条路径的实现在主进程（`window/embed.ts`、`window/thumbnail.ts`），不受渲染进程沙箱影响 |
+| 应用日志里的错误 | 过滤 `"level":"error"` | 只有冒烟脚本故意触发的越界/确认挑战，没有 sandbox 造成的错误 ✓ |
+
+### 7.6 仍然要注意的地方
+
+- sandbox **只管渲染进程**。主进程仍然拥有当前用户的全部权限（读写任意文件、spawn 任意进程）。
+- 沙箱下的 preload 只能用自己的那点能力，别再往 preload 里塞 Node API。
+- 上面 `embedStart` 返回 false 的原因是「Agent 窗口还没出现」，
+  要验证嵌入本身，得等 Agent 的窗口真的出来（可能需要几十秒）——这一项**本轮没有拿到硬证据**。
+
+## 8. 破坏性操作的二次确认
+
+### 8.1 链路
+
+```
+renderer                      main
+   │  window.awp.git.commit()
+   ├──────────────────────────►  闸门判定 → action = require-confirmation
+   │                             签发挑战（id + 一次性 token，60 秒有效）
+   │  ✗ 调用被拒（错误消息带挑战载荷）
+   │  弹确认框（ConfirmDialog）
+   │  window.awp.security.approve(challengeId, token)
+   ├──────────────────────────►  主进程校验：挑战存在？令牌匹配？未过期？
+   │                             通过 → 标记为已批准
+   │  window.awp.git.commit()   ← 重试
+   ├──────────────────────────►  闸门发现「有匹配的已批准挑战」→ 消费掉 → 放行
+```
+
+### 8.2 为什么必须是主进程校验
+
+渲染层的确认框只是「用户同意」的表达，**真正的拒绝权在主进程**：
+
+- 挑战令牌由主进程用 `crypto.randomBytes` 签发，渲染层拿不到、伪造不了；
+- 挑战绑定「通道 + 参数指纹 + 60 秒有效期 + 只能用一次」；
+  参数变了、令牌重放、超时，主进程都拒绝；
+- 渲染层不经过确认流程直接调破坏性通道 → 主进程直接拒绝。
+
+实机验证（`scripts/smoke-gate.mjs` 的阶段二）：
+
+```
+2026-12-14T03:54:07.232Z  sessions:stop       destructive  require-confirmation  mode=enforce+confirm confirmed=false
+2026-12-14T03:54:07.300Z  security:approve  write        allow                 mode=enforce+confirm confirmed=false
+2026-12-14T03:54:07.352Z  sessions:stop       destructive  allow                 mode=enforce+confirm confirmed=true
+```
+
+第一行：未确认 → 拒绝；第二行：带令牌确认；第三行：重试 → 放行（`confirmed=true`）。
+
+### 8.3 开关状态
+
+**默认关闭**（`requireConfirmation = false`）。第一版只验证链路通不通，不默认对用户弹窗。
+开关打开后，13 条 destructive 通道都会要求确认；`sessions:start` 这类已降为 write 的通道不受影响。
+
+界面上：`apps/desktop/src/renderer/src/components/ConfirmDialog.tsx`，
+渲染层统一走 `runConfirmed()`（`apps/desktop/src/renderer/src/store.ts`），
+破坏性调用点已全部改走这条链路（store 的工作区/会话删除与停止、审阅页的 accept/revert/git commit、
+历史页的归档删除）。
+
+## 9. 越界检查收敛
+
+### 9.1 改了什么
+
+| 位置 | 原实现 | 现在 |
+|---|---|---|
+| `main/changes/service.ts` `assertInside()` | `startsWith(root + '/')` 前缀比较 | `checkPathInside()`（core） |
+| `main/changes/worktree.ts` `diffForFile()` | 同上（内联一份） | `resolveInsideRepo()` → `checkPathInside()` |
+| `main/changes/worktree.ts` `revertWorktreeFile()` | 同上（再内联一份） | 同上 |
+
+对外错误文案保持不变：service 仍是「路径越界: <相对路径>」，worktree 仍是「路径越界」。
+
+### 9.2 「对外行为不变」的证据与一处**故意的**变化
+
+不变的部分：
+
+- 合法路径：判定结果、返回的绝对路径、错误文案，都与之前一致；
+  `service.ts` 的 `assertInside()` 返回的是归一化后的路径（`..` 会被折叠），
+  指向的是同一个文件，`unlink` 的对象没变。
+- `worktree.ts` 的两条路径都走同一个 helper，判定语义与旧的前缀比较在合法路径上完全一致。
+
+**故意变化的一处**：旧实现不做 `..` 归一，`join(root, '../../evil')` 拼出来仍然以 root 开头，
+所以能绕过检查。收敛之后这类路径会被判为越界并拒绝。
+
+这是收敛的目的，不是回归——但确实改变了「旧实现放行、新实现拒绝」的行为，所以写在这里。
+同类变化：旧实现不区分 UNC 与盘符，新实现会区分。
+
+## 10. 单测
+
+新增 21 条（`pnpm test` 从 94 → 115，全绿）：
 
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
-| `tests/workspace-paths.test.ts` | 18 | §3.2 的每一类 Windows 路径陷阱 |
-| `tests/operation-risk.test.ts` | 13 | 判定器：三档判定、路径越界升级、junction 逃逸、绝对路径、找不到根、fail-closed |
-| `tests/capabilities.test.ts` | 7 | 登记表完整性、注册状态一致性、查询 API、分布统计 |
+| `tests/gate.test.ts` | 11 | 默认开关、档位计算、环境变量覆盖、observe/enforce/confirm 三种模式的判定、参数指纹、确认载荷编解码、审计记录字段 |
+| `tests/audit-log.test.ts` | 4 | 写入读回、单文件超限轮转、轮转文件数硬上限、超期清理、概览统计 |
+| `tests/sandbox-preload.test.ts` | 3 | 通道常量零依赖、preload 只从零依赖模块取常量、preload 不引入 node 内建模块 |
+| `tests/zip.test.ts` | 2 | CRC-32 标准校验值、zip 结构与内容还原 |
+| `tests/capabilities.test.ts` | +1 | 本轮调整的四条通道落在 write 档 |
 
-**防漏登记的完整性断言**在 `tests/capabilities.test.ts`：
+另外两处既有断言按事实更新（不是放宽）：通道总数 79 → 84（新增 5 条 security 通道）。
 
-- `packages/core/src/ipc.ts` 里每一条通道常量都必须有登记（漏一条直接测试失败）；
-- 登记表里不允许出现 IPC 常量表之外的通道；
-- 每条登记的 `registered` 标记必须与**主进程源码里实际引用到的通道**一致
-  （测试会扫描 `apps/desktop/src/main/**/*.ts` 里的 `IPC.xxx` 引用做交叉验证）。
+## 11. 应用层拦不住的部分
 
-## 6. 下一轮：怎么让它真正生效
+这一节必须写清楚，否则容易给人「开了闸门就安全了」的错觉。
 
-### 6.1 启用 Electron sandbox —— 先查证，不要假设
+1. **Agent 进程自身的系统权限**。Agent 是用户自己装的第三方程序，一旦被拉起，
+   它就是一个**以当前用户权限运行的普通进程**：能读写整块硬盘、能联网、能再拉子进程。
+   应用层再怎么设闸门，也拦不住已经跑起来的 Agent。
+   **这是产品的固有边界，不是本轮能解决的问题。** 真要收敛，得靠操作系统层面的隔离
+   （容器 / 虚拟机 / 受限令牌），那是另一个量级的工程量。
+2. **用户自己装的东西**。用户在应用之外用别的工具改工作区，闸门管不到。
+3. **硬链接与 TOCTOU**（§3.3）：词法判定挡不住指向工作区外的硬链接；
+   检查与真正写入之间存在窗口。
+4. **主进程本身**。sandbox 只沙箱化渲染进程；主进程仍然拥有当前用户的全部权限。
+   能改主进程代码的，等于能改应用本身。
+5. **归档导入读别的 App 的私有数据目录**。`archive:import` 是 destructive，
+   闸门能确认、留痕，但**读得到就是读得到**——它读的是用户自己机器上其他 Agent 的历史。
 
-现状：`apps/desktop/src/main/index.ts:47` 是 `sandbox: false`，
-同处 `contextIsolation: true`（第 48 行）、`nodeIntegration: false`（第 49 行）。
+## 12. 本轮发现但未修的问题
 
-已核实的事实：
-
-- preload（`apps/desktop/src/preload/index.ts`）只 import 了 `electron` 的 `contextBridge` / `ipcRenderer`
-  和 `@awp/core` 的类型与常量，**没有任何 `require` / `process` / `__dirname`** → 理论上不需要改 preload；
-- `node-pty` 只在主进程用（`apps/desktop/src/main/pty/manager.ts`），Rust bridge 也是主进程 spawn 的子进程
-  （`apps/desktop/src/main/bridge/client.ts`），两者都不在渲染进程里 → 不受 sandbox 直接影响。
-
-**仍然需要实机验证的点**（不能假设）：
-
-1. 预编译后的 preload 在 `sandbox: true` 下是否只能使用受限的 Electron API（`contextBridge` / `ipcRenderer`），
-   我们的 `@awp/core` 常量 import 是否会让打包器产出不受支持的 require；
-2. `window.open` / 外链、通知、托盘、剪贴板、系统通知在 sandbox 下是否行为一致；
-3. 4 类 Agent（CLI ×2 + GUI ×2）会话的创建与停止是否正常；
-4. 窗口嵌入（DirectComposition / SetParent 路径）是否受影响。
-
-验证顺序建议：先在 `sandbox: true` 下跑一遍「建会话 → 终端输出 → 窗口嵌入可见 → 审阅 → hunk 回滚」冒烟，
-再决定是否默认开启；出问题就退回 `sandbox: false` 并在 `SECURITY.md` 里显式记录这个风险。
-
-### 6.2 把能力闸门接到 main 的 IPC 注册处
-
-接入点：`apps/desktop/src/main/ipc.ts:123` 的 `handle()` —— **zod `safeParse` 之后**（第 129 行），
-这样闸门拿到的是已经校验过的参数。
-
-```ts
-// 示意（下一轮才接线）
-handle(IPC.gitDiff, gitDiffSchema, async (input, event) => {
-  const verdict = evaluateChannelCall(IPC.gitDiff, input)
-  if (verdict.requiresConfirmation && !(await confirmOnce(event, verdict))) {
-    throw new Error('已取消')
-  }
-  ...原逻辑
-})
-```
-
-**必须提供一键关闭的开关**（避免上线即崩）：设置里给「严格 / 平衡（默认）/ 宽松」三档 + 一个总开关，
-关掉时闸门完全旁路，只记日志。开关状态放在应用设置里，启动时读取。
-
-### 6.3 破坏性操作的二次确认
-
-- 渲染层弹确认面板（显示受影响文件数 / 行数 / 具体路径）；
-- **主进程执行前再校验一次上下文**（会话是否还在、文件是否还是当初那个），不允许只在 renderer 拦；
-- 批量操作合并为一次确认（例如一次回滚 12 个文件只弹一次）。
-
-### 6.4 审计留痕
-
-权限判定与危险操作写入本地日志（`apps/desktop/src/main/logger.ts` 已有通道）：
-时间、通道、等级、原因、涉及的路径、是否放行。日志落在应用数据目录，不上传。
-
-### 6.5 建议的推进顺序
-
-1. 先只对**计划首批的 8 条**上闸门（`git:commit`、`git:revert-file`、`changes:revert-file`、
-   `changes:revert-hunk`、`changes:accept-file`、`changes:accept-hunk`、`sessions:remove`、`sessions:stop`），
-   观察一周无回归再扩；
-2. 再加路径白名单（§3 的库 + 允许根清单）；
-3. 再加二次确认；
-4. 最后开 sandbox。
-
-## 7. 本轮没有改变任何运行时行为（证明方式）
-
-- `apps/desktop/src/main/ipc.ts` **未被修改**（闸门没有接进去）；
-- 新增的主进程文件 `apps/desktop/src/main/permissions.ts` **没有被任何文件 import**
-  （`git grep -n "from './permissions'" apps/desktop/src` 无结果）→ 它是纯新增的死代码，
-  运行时不会被加载；
-- `packages/core/src/waiting.ts` 只是把 `normalizeWorkspacePath` 的实现挪到 `paths.ts`，
-  语义逐字不变（有回归测试：§3.3 最后一行）；
-- `packages/core/src/index.ts` 只是多导出三个模块，没有调用点；
-- 其余新增文件都是新模块，不参与任何既有调用链。
-
-## 8. 本轮发现但未修的问题（只记录）
-
-1. **`archive:import-for-session` 是死通道**：常量已定义（`packages/core/src/ipc.ts`），
-   main 从未注册、preload 也没暴露。已登记为 destructive 并在测试里锁定「未注册」状态。
-2. **`packages/core/src/api.ts`（preload 契约）与 `packages/core/src/ipc.ts`（通道常量）分开维护**：
-   `api.ts` 里没有 `archive:import-for-session`，两边容易漂移。
+1. **`archive:import-for-session` 仍是死通道**。常量已定义、主进程未注册、preload 未暴露，
+   登记为 destructive。本轮**没有顺手接上**（该删还是该接还没定）。
+2. **`packages/core/src/api.ts`（preload 契约）与 `packages/core/src/ipc.ts`（通道常量）分开维护**，
+   `api.ts` 里没有 `archive:import-for-session`，两边容易漂移。本轮把通道常量拆到
+   `channels.ts` 后，这个漂移面反而更清晰了，但没有根治。
 3. **`changes:accept-*` 的语义与档位不直观**：代码上 accept 不写盘，只写审阅状态，
    但档位按「保留 Agent 改动」的最终效果判为 destructive。
-4. **`apps/desktop/src/main/changes/{service,worktree}.ts` 里的越界检查与新库重复**：
-   语义相同但实现不同（前者不做 `..` 归一、不区分 UNC）。下一轮随闸门一起收敛。
-5. **`git.ts` 的路径解析（`unquotePath` / diff 头解析）对带引号的非 ASCII 路径处理不完整**，
-   与新库的归一化语义也没有对齐。
-6. **计划文档 §3.5 的通道数已过时**（写的是 75 = 64 + 11，实际 79 = 67 + 12）。本轮只记录，未改文档。
+4. **8.3 短名 fail-closed 会误拒**：`note~1.txt` 这类普通文件名会被当成短名。
+   方向是误拒（安全），但确实是误拒。
+5. **窗口嵌入 / 缩略图没有拿到硬证据**：本轮实测里 `embedStart` / `thumbBind` 返回
+   false / null，因为 Agent 的窗口在 8 秒内没出现（`hwnd` 为 null）。
+   这两条路径的实现都在主进程，理论上不受渲染进程沙箱影响，但「真的能把窗口嵌进去」这一条
+   **本轮没有验证**。
+6. **审计日志写的是绝对路径**。诊断包做了 `%USERPROFILE%` 脱敏，
+   但应用本地的审计日志里是完整路径——这是有意的（排查问题需要完整路径），
+   用户自己发日志出去前需要注意。
+7. **闸门的判定上下文对 git 通道用的是 repoId 反查出来的仓库根**，
+   不是「当前打开的工作区根」。两者不是一回事——如果将来有「一个工作区里有多个仓库」的场景，
+   这里要重新审一遍。
 
-## 9. 需要人决定的事项
+## 13. 需要人决定的事项
 
-1. **§2.4 存疑清单的 10 条通道**：尤其是 `sessions:start` 系列要不要 destructive
-   （直接决定「启动会话」要不要弹确认）。
-2. **确认粒度**：三档设置（严格 / 平衡 / 宽松）之外，是否还要「信任此工作区」的会话级豁免。
-3. **闸门默认档位**：建议默认「平衡」，但要不要给公开发行版本单独一个更严的默认？
-4. **`archive:import-for-session`：删常量，还是接上实现？**
-5. **是否把 `apps/desktop/src/main/permissions.ts` 的闸门默认做成「只记日志不拦截」**：
-   我建议先这样上线一轮，收集误拦日志再开拦截。
+1. **什么时候打开 `enforce`？** 现在是只记录。建议的门槛是：审计日志里连续一段时间
+   没有出现「本该拦却没拦」的误判模式，再在设置页打开。
+   需要产品给一个观察期（比如一周或 N 次真实使用）。
+2. **打开 `enforce` 之后，`requireConfirmation` 要不要一起开？**
+   一起开的话，13 条 destructive 通道都会弹确认框（含 `git:commit`、`sessions:stop`）。
+3. **确认粒度**：批量回滚 12 个文件现在会弹 12 次框（每条通道一次），
+   要不要合并成一次？本轮没做。
+4. **档位默认值是否要改**：`sessions:start` 这类按了「明确意图」降到 write，
+   那 `sessions:stop`（终止进程树）算不算同一种「明确意图」？现在它还是 destructive。
+5. **`archive:import-for-session`：删常量，还是接上实现？**（本轮继续只记录）
+6. **闸门要不要在公开发行版换一套更严的默认值？**（例如默认 `enforce: true`）
+7. **审计日志的保留策略合不合适**：2 MiB / 天、5 个轮转、14 天。
+   本地开发者可能想要更长。
+
+## 14. 附：实机验证怎么复现
+
+```powershell
+# 1. 构建
+pnpm build
+
+# 2. 用独立 profile 启动应用（开 CDP）
+apps\desktop\node_modules\.bin\electron.cmd apps\desktop --user-data-dir=<临时目录> --remote-debugging-port=9222
+
+# 3. 跑冒烟脚本（主要路径 + 开关对比 + 诊断包导出）
+node scripts/smoke-gate.mjs --port 9222 --data-dir <临时目录> --out report.json
+```
+
+脚本输出两类证据：**每个步骤的成败**、以及**开关切换前后同一操作在审计日志里的对照**。

@@ -178,8 +178,8 @@
 
 | ID | 任务 | 落点 | 说明 |
 |---|---|---|---|
-| P1-1 | 渲染进程开 sandbox | `apps/desktop/src/main/index.ts:46`（`sandbox: false`） | 【现状】已核查 `apps/desktop/src/preload/index.ts` 只 `import { contextBridge, ipcRenderer } from 'electron'`，**没有任何 `require` / `process` / `__dirname`**，preload 是纯 contextBridge 转发 → 开 sandbox 理论上不需要改 preload。仍需实机验证 |
-| P1-2 | 三档能力模型 + 路径白名单 + 破坏性操作二次确认 | 新增 `packages/core/src/capabilities.ts`（纯声明，可单测）+ `apps/desktop/src/main/permissions.ts`（执行）+ 渲染层确认面板 | 详细机制见 §3.4 |
+| P1-1 | 渲染进程开 sandbox | `apps/desktop/src/main/index.ts`（P1 第二轮已改为 `sandbox: true`） | 【现状】**已完成**：实机查证发现打包产物的 preload 里有 `require("zod")`（preload 从 `@awp/core` 根入口取通道常量，根入口依赖 zod），sandbox 下 preload 只能 require `electron/events/timers/url` → preload 加载即抛错，`window.awp` 为 undefined，整个应用变白。修法：通道常量拆到零依赖的 `packages/core/src/channels.ts`，preload 改从 `@awp/core/channels` 取。结论与证据见 `docs/SECURITY-MODEL.md` §7 |
+| P1-2 | 三档能力模型 + 路径白名单 + 破坏性操作二次确认 | `packages/core/src/capabilities.ts`（纯声明，可单测）+ `packages/core/src/gate.ts`（开关语义）+ `apps/desktop/src/main/gate.ts`（执行）+ 渲染层确认面板 | 【现状】P1 第二轮已接入主进程 IPC 注册处，**默认只记录不拦截**（开关默认关，拦截逻辑已完整实现）；审计日志 + 一键诊断包已落地。详细机制见 `docs/SECURITY-MODEL.md` §5–§8 |
 | P1-3 | 解析器健壮性（输入视为不可信） | `packages/parsers/src/*`、`apps/desktop/src/main/archive/sources.ts:18-19` | 收紧上限（现 `MAX_SOURCE_BYTES = 64MB` / `MAX_SQLITE_BYTES = 2GB`）；加解析超时与内存上限；畸形 JSONL / 损坏 zstd / 超大文件不得抛未捕获异常；加"格式版本探测 + 降级提示" |
 | P1-4 | 回归样本集 | 新增 `tests/fixtures/parsers/<agentId>/` | 【现状】`packages/parsers` 目前 8 个 parser（`packages/parsers/src/index.ts`）**无样本集**，公开仓库不含用户数据 → 上游改格式会静默丢历史。每加 parser 必须带一份脱敏样本 |
 | P1-5 | 一键诊断包（用户主动触发） | 新增 `apps/desktop/src/main/diagnostics.ts` + 设置面板入口 | 本地打包 `logs/`、DB schema 版本、Agent 体检结果、系统信息，脱敏后生成本地 zip，用户自行决定发不发。**不自动上传** |
@@ -446,8 +446,8 @@
 - 第三方 GUI 的 SQLite 只读打开，不碰凭据表
 
 【现状】缺口：
-- `sandbox: false`（`index.ts:46`）——渲染进程未开 sandbox
-- preload 暴露 **63 个 invoke 方法**（`apps/desktop/src/preload/index.ts`；IPC 常量表 `packages/core/src/ipc.ts:3-88` 共 75 条 = invoke 64 + 事件 11，其中 `archive:import-for-session` 定义了但未在 preload 暴露）
+- ~~`sandbox: false`（`index.ts:46`）——渲染进程未开 sandbox~~ → **已开启**（P1 第二轮实机验证通过，详见 `docs/SECURITY-MODEL.md` §7）
+- preload 暴露 **71 个 invoke 方法**（`apps/desktop/src/preload/index.ts`；IPC 常量表 `packages/core/src/channels.ts` 共 84 条 = invoke 72 + 事件 12，其中 `archive:import-for-session` 定义了但未在 preload 暴露）
 - 破坏性操作无二次确认：`git:commit`（`main/changes/worktree.ts:183` 直接 `git add -A` + commit）、`git:revert-file`、`changes:revert-file`、`changes:revert-hunk`、`sessions:stop`（强杀进程树）
 - 快照回滚直接写回用户磁盘（`main/changes/snapshot.ts:176-177,279` 的 `writeFile`）
 
@@ -689,8 +689,8 @@
 | 三大问题与 76 处文件级证据 | `docs/PUBLIC-READINESS-AUDIT.md`（§6 排序、§4.6 工作区分叉） |
 | 外部事实（退役 / 停服 / 并回） | `docs/MARKET-REPORT-FACT-CHECK.md` §1–§3（逐条一手链接核对） |
 | 方向 A 证据被证伪 | `docs/MARKET-REPORT-FACT-CHECK.md`「最薄弱的一环」一节 |
-| IPC 通道 75 条（invoke 64 + 事件 11） | `packages/core/src/ipc.ts:3-88`（本次重新统计；审计文档记为 63+12，以代码为准） |
-| preload 暴露 63 个 invoke 方法 | `apps/desktop/src/preload/index.ts`；`archive:import-for-session` 未在 preload 暴露 |
+| IPC 通道 84 条（invoke 72 + 事件 12） | `packages/core/src/channels.ts`（P1 第二轮重新统计；第一轮为 79 = invoke 67 + 事件 12，本轮新增 5 条 `security:*` 治理通道） |
+| preload 暴露 71 个 invoke 方法 | `apps/desktop/src/preload/index.ts`；`archive:import-for-session` 未在 preload 暴露 |
 | sandbox: false / contextIsolation / nodeIntegration | `apps/desktop/src/main/index.ts:46,47,48` |
 | preload 无 Node API（sandbox 可行） | `apps/desktop/src/preload/index.ts:1,11,13,129`（只 import `contextBridge`/`ipcRenderer`） |
 | IPC 入参 zod 校验 | `apps/desktop/src/main/ipc.ts:122` |
