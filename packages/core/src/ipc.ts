@@ -42,6 +42,8 @@ export const IPC = {
   settingsSetAppearance: 'settings:set-appearance',
   settingsGetLaunchAtLogin: 'settings:get-launch-at-login',
   settingsSetLaunchAtLogin: 'settings:set-launch-at-login',
+  settingsGetNotifications: 'settings:get-notifications',
+  settingsSetNotifications: 'settings:set-notifications',
 
   archiveImport: 'archive:import',
   archiveStatus: 'archive:status',
@@ -50,6 +52,11 @@ export const IPC = {
   archiveSearch: 'archive:search',
   archiveStats: 'archive:stats',
   archiveRemove: 'archive:remove',
+  archiveLinkSession: 'archive:link-session',
+  archiveUnlinkSession: 'archive:unlink-session',
+  archiveImportForSession: 'archive:import-for-session',
+  historyList: 'history:list',
+  historyEvents: 'history:events',
 
   activityList: 'activity:list',
   activityClear: 'activity:clear',
@@ -75,6 +82,8 @@ export const IPC = {
   evtArchiveProgress: 'evt:archive:progress',
   evtActivityNew: 'evt:activity:new',
   evtChangesChanged: 'evt:changes:changed',
+  evtSessionWaiting: 'evt:session:waiting',
+  evtNotification: 'evt:notification',
   evtEmbedLost: 'evt:embed:lost',
   evtEmbedHint: 'evt:embed:hint'
 } as const
@@ -175,6 +184,41 @@ export const archiveSearchSchema = z.object({
 
 export const archiveRemoveSchema = z.object({ sessionId: idSchema })
 
+/** 把 live 会话与某条归档会话关联起来 */
+export const archiveLinkSchema = z.object({
+  sessionId: idSchema,
+  archiveSessionId: idSchema
+})
+
+/** 解除 live 会话与归档会话的关联 */
+export const archiveUnlinkSchema = z.object({ sessionId: idSchema })
+
+/** 读取统一历史列表 */
+export const historyListSchema = z.object({
+  agentId: z.string().min(1).optional(),
+  limit: z.number().int().min(1).max(500).optional()
+})
+
+/** 读取统一 transcript（live + archived 合并） */
+export const historyEventsSchema = z.object({
+  sessionId: idSchema,
+  offset: z.number().int().min(0).default(0),
+  limit: z.number().int().min(1).max(10_000).default(2000),
+  /** 指定读哪一侧：live / archive / auto（自动合并） */
+  source: z.enum(['live', 'archive', 'auto']).default('auto')
+})
+
+export const notificationPrefsSchema = z.object({
+  /** 总开关 */
+  enabled: z.boolean(),
+  /** 会话进入等待时通知 */
+  onWaiting: z.boolean(),
+  /** 会话正常结束时通知 */
+  onFinished: z.boolean(),
+  /** 会话异常退出时通知 */
+  onError: z.boolean()
+})
+
 export const changeSetIdSchema = z.object({ changeSetId: idSchema })
 
 export const changeRefreshSchema = z.object({
@@ -210,3 +254,6 @@ export type PtyResizeInput = z.infer<typeof ptyResizeSchema>
 export type ArchiveEventsInput = z.infer<typeof archiveEventsSchema>
 export type ArchiveSearchInput = z.infer<typeof archiveSearchSchema>
 export type ThumbRectInput = z.infer<typeof thumbRectSchema>
+export type NotificationPrefsInput = z.infer<typeof notificationPrefsSchema>
+export type HistoryListInput = z.infer<typeof historyListSchema>
+export type HistoryEventsInput = z.infer<typeof historyEventsSchema>
