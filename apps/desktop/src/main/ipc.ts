@@ -3,6 +3,9 @@ import { z } from 'zod'
 import {
   DEFAULT_TERMINAL_PREFS,
   IPC,
+  checkPathInside,
+  gateSettingsPatchSchema,
+  securityApproveSchema,
   archiveEventsSchema,
   archiveImportSchema,
   archiveRemoveSchema,
@@ -95,6 +98,8 @@ import { listGitRepos, resolveRepoPath } from './changes/repos'
 import { getBaseline } from './db/change-repo'
 import { getDataDir, getMetaPath, getScrollbackPath, getTranscriptPath } from './env'
 import { createLogger } from './logger'
+import { approveChallenge, guardChannelCall, readGateSettings, writeGateSettings } from './gate'
+import { diagnosticsDir, exportDiagnosticsBundle } from './diagnostics'
 import {
   readAppearance,
   readLaunchAtLogin,
@@ -131,6 +136,18 @@ function handle<S extends z.ZodType>(
       throw new Error(`参数校验失败 (${channel}): ${parsed.error.message}`)
     }
     try {
+      // 能力闸门：所有通道统一在这里过一次判定。
+      // 判定结果写审计日志；拦截与二次确认由开关控制（默认关，只记录不拦）。
+      const guard = guardChannelCall(channel, parsed.data)
+      if (guard.errorMessage) {
+        log.warn('闸门拒绝调用', {
+          channel,
+          action: guard.decision.action,
+          mode: guard.decision.mode,
+          reason: guard.errorMessage
+        })
+        throw new Error(guard.errorMessage)
+      }
       return await handler(parsed.data, event)
     } catch (error) {
       // 启动失败之类的问题以前只回到渲染层，日志里一个字都没有，排查极其困难
@@ -143,6 +160,17 @@ function handle<S extends z.ZodType>(
 function handleVoid(channel: string, handler: () => unknown | Promise<unknown>): void {
   ipcMain.handle(channel, async () => {
     try {
+      // 能力闸门：与 handle() 走同一套判定
+      const guard = guardChannelCall(channel, undefined)
+      if (guard.errorMessage) {
+        log.warn('闸门拒绝调用', {
+          channel,
+          action: guard.decision.action,
+          mode: guard.decision.mode,
+          reason: guard.errorMessage
+        })
+        throw new Error(guard.errorMessage)
+      }
       return await handler()
     } catch (error) {
       log.error('IPC 调用失败', { channel, error: String(error) })
@@ -588,6 +616,32 @@ export function registerIpc(): void {
       writeAutoUpdateEnabled(enabled)
       return getUpdateState()
     }
+  )
+
+  /* -------------------------------- security -------------------------------- */
+
+  // 闸门开关：集中在一处，默认「只记录不拦截」
+  handleVoid(IPC.securityGetSettings, () => readGateSettings())
+
+  handle(IPC.securitySetSettings, gateSettingsPatchSchema, (patch) => writeGateSettings(patch))
+
+  // 一键导出诊断包（本地 zip，用户自己决定发不发）
+  handleVoid(IPC.securityExportDiagnostics, () => exportDiagnosticsBundle())
+
+  handle(
+    IPC.securityRevealDiagnostics,
+    z.object({ path: z.string().min(1) }),
+    async ({ path }) => {
+      // 只允许定位应用自己生成的诊断包，不给「定位任意路径」开口子
+      const check = checkPathInside(path, diagnosticsDir(), { flavor: 'win32' })
+      if (!check.ok) throw new Error('只能定位应用数据目录下的诊断包')
+      shell.showItemInFolder(path)
+    }
+  )
+
+  // 破坏性操作的二次确认：主进程校验挑战 id + 令牌，伪造不了
+  handle(IPC.securityApprove, securityApproveSchema, ({ challengeId, token }) =>
+    approveChallenge(challengeId, token)
   )
 
   log.info('IPC 已注册')

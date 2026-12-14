@@ -1,96 +1,8 @@
 import { z } from 'zod'
 
-export const IPC = {
-  appPing: 'app:ping',
-  appInfo: 'app:info',
-  appCheckUpdate: 'app:check-update',
-
-  agentsList: 'agents:list',
-  agentsRefresh: 'agents:refresh',
-
-  workspacesList: 'workspaces:list',
-  workspacesCreate: 'workspaces:create',
-  workspacesPick: 'workspaces:pick',
-  workspacesRemove: 'workspaces:remove',
-  workspacesReveal: 'workspaces:reveal',
-
-  sessionsList: 'sessions:list',
-  sessionsGet: 'sessions:get',
-  sessionsCreate: 'sessions:create',
-  sessionsStart: 'sessions:start',
-  sessionsStop: 'sessions:stop',
-  sessionsRestart: 'sessions:restart',
-  sessionsRelaunch: 'sessions:relaunch',
-  sessionsRemove: 'sessions:remove',
-  sessionsRename: 'sessions:rename',
-  sessionsFocusWindow: 'sessions:focus-window',
-  sessionsThumbBind: 'sessions:thumb-bind',
-  sessionsThumbUpdate: 'sessions:thumb-update',
-  sessionsThumbUnbind: 'sessions:thumb-unbind',
-  sessionsEmbedStart: 'sessions:embed-start',
-  sessionsEmbedUpdate: 'sessions:embed-update',
-  sessionsEmbedDetach: 'sessions:embed-detach',
-  sessionsEmbedVisible: 'sessions:embed-visible',
-  sessionsScrollback: 'sessions:scrollback',
-  sessionsSaveTranscript: 'sessions:save-transcript',
-
-  ptyWrite: 'pty:write',
-  ptyResize: 'pty:resize',
-
-  settingsGetTerminal: 'settings:get-terminal',
-  settingsSetTerminal: 'settings:set-terminal',
-  settingsGetAppearance: 'settings:get-appearance',
-  settingsSetAppearance: 'settings:set-appearance',
-  settingsGetLaunchAtLogin: 'settings:get-launch-at-login',
-  settingsSetLaunchAtLogin: 'settings:set-launch-at-login',
-  settingsGetNotifications: 'settings:get-notifications',
-  settingsSetNotifications: 'settings:set-notifications',
-  settingsGetAutoUpdate: 'settings:get-auto-update',
-  settingsSetAutoUpdate: 'settings:set-auto-update',
-
-  archiveImport: 'archive:import',
-  archiveStatus: 'archive:status',
-  archiveSessions: 'archive:sessions',
-  archiveEvents: 'archive:events',
-  archiveSearch: 'archive:search',
-  archiveStats: 'archive:stats',
-  archiveRemove: 'archive:remove',
-  archiveLinkSession: 'archive:link-session',
-  archiveUnlinkSession: 'archive:unlink-session',
-  archiveImportForSession: 'archive:import-for-session',
-  historyList: 'history:list',
-  historyEvents: 'history:events',
-
-  activityList: 'activity:list',
-  activityClear: 'activity:clear',
-
-  changesList: 'changes:list',
-  changesGet: 'changes:get',
-  changesRefresh: 'changes:refresh',
-  changesAcceptFile: 'changes:accept-file',
-  changesRevertFile: 'changes:revert-file',
-  changesAcceptHunk: 'changes:accept-hunk',
-  changesRevertHunk: 'changes:revert-hunk',
-
-  gitRepos: 'git:repos',
-  gitStatus: 'git:status',
-  gitDiff: 'git:diff',
-  gitCommit: 'git:commit',
-  gitRevertFile: 'git:revert-file',
-
-  evtPtyData: 'evt:pty:data',
-  evtPtyExit: 'evt:pty:exit',
-  evtSessionsChanged: 'evt:sessions:changed',
-  evtArchiveChanged: 'evt:archive:changed',
-  evtArchiveProgress: 'evt:archive:progress',
-  evtActivityNew: 'evt:activity:new',
-  evtChangesChanged: 'evt:changes:changed',
-  evtSessionWaiting: 'evt:session:waiting',
-  evtNotification: 'evt:notification',
-  evtUpdate: 'evt:update',
-  evtEmbedLost: 'evt:embed:lost',
-  evtEmbedHint: 'evt:embed:hint'
-} as const
+// 通道常量搬到 channels.ts：preload 只能在 sandbox 下 import 零依赖的模块，
+// 而本文件依赖 zod。详见 channels.ts 顶部注释。
+export { IPC } from './channels'
 
 export const idSchema = z.string().min(1)
 
@@ -253,6 +165,34 @@ export const gitCommitSchema = z.object({
   message: z.string().trim().min(1).max(2000)
 })
 
+/* -------------------------------- security --------------------------------- */
+
+/**
+ * 能力闸门开关。
+ *
+ * 三个开关互相独立，默认值写在 core 里（单一数据源）：
+ * - audit：写审计日志，默认开
+ * - enforce：闸门真正拦截，默认关
+ * - requireConfirmation：破坏性操作要二次确认，默认关
+ */
+export const gateSettingsSchema = z.object({
+  audit: z.boolean(),
+  enforce: z.boolean(),
+  requireConfirmation: z.boolean()
+})
+
+export const gateSettingsPatchSchema = z.object({
+  audit: z.boolean().optional(),
+  enforce: z.boolean().optional(),
+  requireConfirmation: z.boolean().optional()
+})
+
+/** 确认一次破坏性操作：挑战 id + 令牌 */
+export const securityApproveSchema = z.object({
+  challengeId: z.string().min(1),
+  token: z.string().min(1)
+})
+
 export type WorkspaceCreateInput = z.infer<typeof workspaceCreateSchema>
 export type SessionCreateInput = z.infer<typeof sessionCreateSchema>
 export type SessionStartInput = z.infer<typeof sessionStartSchema>
@@ -264,3 +204,5 @@ export type ThumbRectInput = z.infer<typeof thumbRectSchema>
 export type NotificationPrefsInput = z.infer<typeof notificationPrefsSchema>
 export type HistoryListInput = z.infer<typeof historyListSchema>
 export type HistoryEventsInput = z.infer<typeof historyEventsSchema>
+export type GateSettingsInput = z.infer<typeof gateSettingsSchema>
+export type GateSettingsPatchInput = z.infer<typeof gateSettingsPatchSchema>

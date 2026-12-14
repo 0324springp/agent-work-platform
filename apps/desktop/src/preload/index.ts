@@ -1,12 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import {
-  IPC,
-  type ActivityEvent,
-  type AwpApi,
-  type NotificationEvent,
-  type SessionWaitingEvent,
-  type SessionsChangedEvent,
-  type UpdateState
+// 通道常量必须从零依赖的模块取：sandbox 下 preload 的 require 只能解析
+// electron / events / timers / url，从 '@awp/core' 根入口会把 zod 拖进来，
+// preload 会在加载时直接抛错，window.awp 根本不会出现。
+// 类型是 import type，编译后会被完全擦掉，不会产生运行时依赖。
+import { IPC } from '@awp/core/channels'
+import type {
+  ActivityEvent,
+  AwpApi,
+  NotificationEvent,
+  SessionWaitingEvent,
+  SessionsChangedEvent,
+  UpdateState
 } from '@awp/core'
 
 const invoke = <T>(channel: string, payload?: unknown): Promise<T> => ipcRenderer.invoke(channel, payload)
@@ -93,6 +97,14 @@ const api: AwpApi = {
   activity: {
     list: () => invoke(IPC.activityList),
     clear: () => invoke(IPC.activityClear)
+  },
+  security: {
+    getSettings: () => invoke(IPC.securityGetSettings),
+    setSettings: (patch) => invoke(IPC.securitySetSettings, patch),
+    exportDiagnostics: () => invoke(IPC.securityExportDiagnostics),
+    revealDiagnostics: (path) => invoke(IPC.securityRevealDiagnostics, { path }),
+    approve: (challengeId, token) =>
+      invoke(IPC.securityApprove, { challengeId, token })
   },
   changes: {
     list: () => invoke(IPC.changesList),

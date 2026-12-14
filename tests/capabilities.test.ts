@@ -42,7 +42,8 @@ for (const file of collectTsFiles(MAIN_DIR)) {
 
 test('每条 IPC 常量都登记了能力等级（新增通道漏登记会在这里失败）', () => {
   const channels = Object.values(IPC)
-  assert.equal(channels.length, 79)
+  // 79 条基线 + 本轮新增的 5 条 security 通道
+  assert.equal(channels.length, 84)
   for (const channel of channels) {
     const definition = capabilityOf(channel)
     assert.ok(definition, '通道没有登记能力等级：' + channel)
@@ -95,6 +96,18 @@ test('计划里首批要上闸门的 8 条通道都在 destructive 档', () => {
     assert.equal(capabilityLevelOf(channel), 'destructive', channel)
   }
 })
+
+test('本轮按产品决定调整的四条通道落在 write 档', () => {
+  // 用户显式点击启动 / 清空，视为明确意图（本轮 P1 第二轮的决定）
+  for (const channel of [
+    IPC.sessionsStart,
+    IPC.sessionsRestart,
+    IPC.sessionsRelaunch,
+    IPC.activityClear
+  ]) {
+    assert.equal(capabilityLevelOf(channel), 'write', channel)
+  }
+}),
 
 test('按通道名查询能力等级：已登记返回等级，未登记返回 null', () => {
   assert.equal(capabilityLevelOf(IPC.gitCommit), 'destructive')

@@ -403,3 +403,15 @@ export const agentManifestSchema = z.object({
 })
 
 export type AgentManifestInput = z.input<typeof agentManifestSchema>
+
+/** 诊断包导出结果（主进程生成，渲染层展示） */
+export interface DiagnosticsBundleResult {
+  /** zip 文件的绝对路径 */
+  path: string
+  /** 打包进去的文件数 */
+  files: number
+  /** zip 字节数 */
+  bytes: number
+  /** 生成时间（ISO） */
+  createdAt: string
+}

@@ -31,6 +31,11 @@
  * 2. registered 表示这条通道在主进程侧真的被注册 / 引用。
  *    目前唯一没有引用的是 archive:import-for-session（常量已定义但 main 未注册），
  *    这是已知死通道，本轮只登记不修。
+ *
+ * 3. 本轮（P1 第二轮）按产品决定调整了四条通道的档位：
+ *    sessions:start / sessions:restart / sessions:relaunch / activity:clear
+ *    → write。理由是「用户显式点击启动 / 清空，视为明确意图」。
+ *    改动集中在这一处登记表里，后续要改回去也是改这一处。
  * 3. pathArgs 声明该通道的哪些参数承载磁盘路径，以及它们怎么解释。
  *    危险操作判定器（operations.ts）靠这份声明做参数级检查。
  */
@@ -184,8 +189,9 @@ const REGISTRY: ChannelDefinition[] = [
   },
   {
     channel: IPC.sessionsStart,
-    capability: 'destructive',
-    reason: '拉起第三方 Agent 进程或窗口，等于把本机执行权交给外部程序',
+    capability: 'write',
+    reason:
+      '拉起第三方 Agent 进程或窗口；本轮按产品决定降为 write——用户显式点击启动，视为明确意图（放宽了 §1.1 第 6 条对这三条通道的适用）',
     registered: true
   },
   {
@@ -196,14 +202,14 @@ const REGISTRY: ChannelDefinition[] = [
   },
   {
     channel: IPC.sessionsRestart,
-    capability: 'destructive',
-    reason: '结束进程并重新拉起第三方 Agent',
+    capability: 'write',
+    reason: '结束进程并重新拉起第三方 Agent；用户显式点击重启，视为明确意图',
     registered: true
   },
   {
     channel: IPC.sessionsRelaunch,
-    capability: 'destructive',
-    reason: '强杀第三方 GUI 进程并用新参数重新拉起',
+    capability: 'write',
+    reason: '强杀第三方 GUI 进程并用新参数重新拉起；用户显式点击重启应用，视为明确意图',
     registered: true
   },
   {
@@ -441,8 +447,8 @@ const REGISTRY: ChannelDefinition[] = [
   },
   {
     channel: IPC.activityClear,
-    capability: 'destructive',
-    reason: '清空活动记录，不可恢复',
+    capability: 'write',
+    reason: '清空活动记录不可恢复，但用户显式点击清空，视为明确意图；本轮按产品决定降为 write',
     registered: true
   },
 
@@ -537,6 +543,39 @@ const REGISTRY: ChannelDefinition[] = [
         description: '相对仓库根的文件路径'
       }
     ]
+  },
+
+  /* -------------------------------- security -------------------------------- */
+
+  {
+    channel: IPC.securityGetSettings,
+    capability: 'read',
+    reason: '读取能力闸门的开关状态',
+    registered: true
+  },
+  {
+    channel: IPC.securitySetSettings,
+    capability: 'write',
+    reason: '修改能力闸门的开关状态（只改设置，不改任何既有数据）',
+    registered: true
+  },
+  {
+    channel: IPC.securityExportDiagnostics,
+    capability: 'write',
+    reason: '在应用数据目录下生成本地诊断包 zip；只写自己的数据目录',
+    registered: true
+  },
+  {
+    channel: IPC.securityRevealDiagnostics,
+    capability: 'write',
+    reason: '在文件管理器里定位诊断包（会拉起 explorer.exe）',
+    registered: true
+  },
+  {
+    channel: IPC.securityApprove,
+    capability: 'write',
+    reason: '确认一次破坏性操作；主进程校验挑战令牌，令牌不匹配直接拒绝',
+    registered: true
   },
 
   /* --------------------------------- events -------------------------------- */

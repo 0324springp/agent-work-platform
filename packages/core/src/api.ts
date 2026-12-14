@@ -3,6 +3,7 @@ import type {
   AgentRuntime,
   AppearanceMode,
   AppInfo,
+  DiagnosticsBundleResult,
   ChangeSet,
   ChangeSetDetail,
   GitCommitResult,
@@ -41,8 +42,10 @@ import type {
   PtyWriteInput,
   SessionCreateInput,
   SessionStartInput,
-  WorkspaceCreateInput
+  WorkspaceCreateInput,
+  GateSettingsPatchInput
 } from './ipc'
+import type { GateSettings } from './gate'
 
 /** 会话等待状态变化事件 */
 export interface SessionWaitingEvent {
@@ -136,6 +139,18 @@ export interface AwpApi {
     list(): Promise<ActivityEvent[]>
     clear(): Promise<void>
   }
+  security: {
+    /** 读取能力闸门开关（已合并环境变量覆盖） */
+    getSettings(): Promise<GateSettings>
+    /** 修改能力闸门开关 */
+    setSettings(patch: GateSettingsPatchInput): Promise<GateSettings>
+    /** 生成本地诊断包（zip），返回文件路径 */
+    exportDiagnostics(): Promise<DiagnosticsBundleResult>
+    /** 在文件管理器里定位诊断包 */
+    revealDiagnostics(path: string): Promise<void>
+    /** 确认一次破坏性操作：主进程校验挑战 id + 令牌 */
+    approve(challengeId: string, token: string): Promise<boolean>
+  },
   changes: {
     list(): Promise<ChangeSet[]>
     get(changeSetId: string): Promise<ChangeSetDetail | null>
