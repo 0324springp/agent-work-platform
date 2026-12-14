@@ -1,0 +1,15 @@
+# 国内网络可切换的 crates 镜像（默认不启用）。
+#
+# 默认走官方 crates.io：GitHub Actions 的干净 runner 直接可用，锁文件校验和不变，
+# 不需要把依赖 vendor 进仓库。
+#
+# 切换方式（本地网络慢时）：
+#   $env:AWP_CARGO_MIRROR = 'rsproxy'
+#   pnpm build:bridge
+# scripts/build-bridge.mjs 会以 --config 传入本文件，效果等同于把它写成
+# native/agent-bridge/.cargo/config.toml。
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"

@@ -1,5 +1,14 @@
-[source.crates-io]
-replace-with = "rsproxy-sparse"
-
-[source.rsproxy-sparse]
-registry = "sparse+https://rsproxy.cn/index/"
+# native/agent-bridge 的默认 cargo 配置。
+#
+# 依赖来源：官方 crates.io（sparse index）。
+# 选它的原因：GitHub Actions 的干净 runner 没有本地 crate 缓存，直接用 crates.io
+# 才能复现构建；Cargo.lock 里记的是 crates.io 的校验和，镜像源提供的同一版本
+# 校验和也一致，所以换源不影响可复现性。
+#
+# 国内网络需要镜像时不要改这里，用可切换的镜像配置：
+#   $env:AWP_CARGO_MIRROR = 'rsproxy'
+#   pnpm build:bridge
+# scripts/build-bridge.mjs 会用 --config 追加 .cargo/config.rsproxy.toml。
+[net]
+# 拉取 crates 失败时自动重试，网络抖动不至于直接中断构建
+retry = 3

@@ -71,6 +71,18 @@ pnpm build:bridge
 # 产物：native/agent-bridge/target/release/agent-bridge.exe
 ```
 
+默认走官方 crates.io 源（`cargo build --release --locked`），所以干净的 CI runner 也能复现。
+国内网络拉不动 crate 时，脚本会识别「网络不可达」并自动改用 rsproxy 镜像重试一次；
+也可以显式指定：
+
+```powershell
+$env:AWP_CARGO_MIRROR = 'rsproxy'   # 或 'crates.io' 强制只用官方源
+pnpm build:bridge
+```
+
+镜像的源替换写在 `.cargo/config.rsproxy.toml`（默认不启用），由 `scripts/build-bridge.mjs`
+用 `--config` 按需注入。
+
 开发时 Electron 会优先找 release，其次找 debug；两者都不存在时自动降级为
 `taskkill /T /F` + 进程树快照（M1 的兜底逻辑）。
 
