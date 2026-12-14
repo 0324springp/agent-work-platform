@@ -32,6 +32,10 @@ secrets/
 .idea/
 coverage/
 
+# 分析工具产物（知识图谱缓存 / 分析报告），不入库
+graphify-out/
+agent-work-platform-analysis.html
+
 # 维护者内部文档：本地保留，不随公开仓库发布（进度 / 待办 / 验收 / 采购决策）
 docs/PROGRESS.md
 docs/TODO.md
