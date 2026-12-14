@@ -21,6 +21,7 @@ import {
   upsertArchivedSession
 } from '../db/archive-repo'
 import { ensureWorkspaceByPath, getSetting, setSetting } from '../db/repositories'
+import { importAllArchiveChanges, importArchiveChanges } from '../changes/archive'
 import { discoverArchiveSources, archiveWatchRoots, MAX_SOURCE_BYTES } from './sources'
 import { importOpenCodeDb } from './opencode'
 import { importZCodeDb } from './zcode'
@@ -185,6 +186,8 @@ async function importOne(
     events: events.length,
     source: source.path
   })
+  // 归档会话里记录到的文件改动汇入审阅队列（只读）
+  await importArchiveChanges(id)
   return 'imported'
 }
 
@@ -274,6 +277,11 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
       setSetting('archive.parserVersion', String(PARSER_VERSION))
       emitChanged()
     }
+
+    // 归档导入是增量的，没变化的会话文件会被跳过；
+    // 这里补扫一遍，把归档会话里的文件改动送进审阅队列
+    const archived = await importAllArchiveChanges()
+    if (archived > 0) emitChanged()
 
     status.lastImportAt = Date.now()
     status.currentSource = null

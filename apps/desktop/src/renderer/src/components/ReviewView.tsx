@@ -185,6 +185,13 @@ export function ReviewView() {
     [sessions, activeId]
   )
 
+  /**
+   * 这个改动集合能不能接受 / 回滚。
+   * git 与非 Git 快照都可以；归档与 WorkBuddy 的历史快照是只读的。
+   */
+  const revertible =
+    detail?.set.source === 'git' || detail?.set.source === 'snapshot'
+
   /** 本轮文件只展示当前项目内的改动；WorkBuddy 等无 workspaceId 的历史集合在「全部项目」下可见 */
   const scopedSets = useMemo(
     () => (projectId ? sets.filter((set) => set.workspaceId === projectId) : sets),
@@ -612,8 +619,18 @@ export function ReviewView() {
         <div className="flex min-h-0 flex-1">
           <div className="w-[420px] shrink-0 overflow-y-auto border-r border-[var(--border-default)] p-2">
             {detail?.set.source === 'snapshot' && (
+              <div className="mb-2 rounded border border-[var(--border-info)] bg-[var(--bg-info-soft)] px-2 py-1.5 text-[10.5px] text-sky-300">
+                非 Git 工作区：基于启动时的内容快照，可逐 hunk 审阅与回滚
+              </div>
+            )}
+            {detail?.set.source === 'archive' && (
               <div className="mb-2 rounded border border-[var(--border-warning)] bg-[var(--bg-warning-soft)] px-2 py-1.5 text-[10.5px] text-amber-300">
-                非 Git 工作区：只记录变更文件，无内容 patch / 回滚
+                归档会话的改动：历史快照，只记录动过哪些文件，不可回滚
+              </div>
+            )}
+            {detail?.set.source === 'workbuddy' && (
+              <div className="mb-2 rounded border border-[var(--border-warning)] bg-[var(--bg-warning-soft)] px-2 py-1.5 text-[10.5px] text-amber-300">
+                WorkBuddy 历史改动：只读快照，不可回滚
               </div>
             )}
             {detail && (
@@ -700,7 +717,7 @@ export function ReviewView() {
                     )}
                     <button
                       type="button"
-                      disabled={busy || !detail?.set.repoRoot}
+                      disabled={busy || !revertible}
                       onClick={() => void run(() => window.awp.changes.acceptFile(selectedFile.id))}
                       className="rounded bg-[var(--bg-success)] px-2 py-1 text-[11px] text-emerald-300 hover:bg-[var(--bg-success-hover)] disabled:opacity-40"
                     >
@@ -708,7 +725,7 @@ export function ReviewView() {
                     </button>
                     <button
                       type="button"
-                      disabled={busy || !detail?.set.repoRoot}
+                      disabled={busy || !revertible}
                       onClick={() => void run(() => window.awp.changes.revertFile(selectedFile.id))}
                       className="rounded bg-[var(--bg-danger)] px-2 py-1 text-[11px] text-rose-300 hover:bg-[var(--bg-danger-hover)] disabled:opacity-40"
                     >

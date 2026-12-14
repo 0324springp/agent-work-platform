@@ -28,6 +28,7 @@ import { refreshChangesForSession } from '../changes/service'
 import { bridge } from '../bridge/client'
 import { recordSessionActivity } from '../activity'
 import { startFileActivity, stopFileActivity } from '../file-activity'
+import { changeAutoRefresh } from '../changes/auto-refresh'
 
 const log = createLogger('pty')
 
@@ -291,6 +292,8 @@ class PtyManager {
     log.info('启动会话', { sessionId: session.id, agent: agent.id, pid: proc.pid, cwd: session.cwd })
     recordSessionActivity(session, 'process', 'CLI 进程已启动', `pid ${proc.pid} · ${session.cwd}`)
     startFileActivity(session)
+    // 运行中持续刷新改动，长任务跑到一半也能看到改了什么
+    changeAutoRefresh.attach(session.id)
 
     proc.onData((data) => {
       stream.write(data)
@@ -323,6 +326,8 @@ class PtyManager {
       log.info('会话退出', { sessionId: session.id, exitCode, killed })
 
       // 关闭 Job Object，顺带清掉 Agent 退出后残留的孙进程
+      changeAutoRefresh.detach(session.id)
+
       void bridge.killTree(proc.pid).catch(() => undefined)
 
       // 进程退出 ≠ 收尾完成：后续的 diff / 归档等副作用在这里独立收尾

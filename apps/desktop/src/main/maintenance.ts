@@ -4,6 +4,7 @@ import { getScrollbackDir } from './env'
 import { getSetting } from './db/repositories'
 import { ptyManager } from './pty/manager'
 import { pruneOrphanChangeData } from './changes/retention'
+import { importAllArchiveChanges } from './changes/archive'
 import { compactFtsIndex } from './db/fts-maintenance'
 import { createLogger } from './logger'
 
@@ -59,6 +60,17 @@ function runRetention(): void {
   })
 }
 
+/** 补扫归档会话里的文件改动：新导入的归档会话才能进审阅队列 */
+function runArchiveChangeScan(): void {
+  void importAllArchiveChanges()
+    .then((count) => {
+      if (count > 0) log.info('归档改动补扫完成', { count })
+    })
+    .catch((error) => {
+      log.debug('归档改动补扫失败', { error: String(error) })
+    })
+}
+
 /**
  * 归档索引碎片整理。
  *
@@ -90,10 +102,12 @@ function scheduleFtsCompaction(): void {
 export function startMaintenance(): () => void {
   pruneScrollback()
   runRetention()
+  runArchiveChangeScan()
   scheduleFtsCompaction()
   const timer = setInterval(() => {
     pruneScrollback()
     runRetention()
+    runArchiveChangeScan()
     scheduleFtsCompaction()
   }, 6 * 60 * 60 * 1000)
   timer.unref()

@@ -23,12 +23,23 @@ import {
 import {
   captureGitBaseline,
   computeGitChanges,
-  computeSnapshotChanges,
   detectGitRoot,
-  snapshotWorkspace,
   type Baseline,
+  type ParsedChanges,
   type SnapshotEntry
 } from './git'
+import {
+  applyReversePatch,
+  captureWorkspaceSnapshot,
+  computeSnapshotChanges,
+  restoreSnapshotFile
+} from './snapshot'
+import {
+  deleteSnapshotFiles,
+  loadSnapshotContent,
+  loadSnapshotFiles,
+  saveSnapshotFiles
+} from '../db/snapshot-repo'
 
 const exec = promisify(execFile)
 const log = createLogger('changes')
@@ -66,17 +77,22 @@ export async function ensureBaseline(session: SessionRecord): Promise<void> {
     })
     return
   }
-  // 非 Git：记录文件 mtime / size 快照，仅用于发现变更文件
-  const snapshot = await snapshotWorkspace(session.cwd)
+  // 非 Git：记录文件清单 + 文本内容，之后才能算 diff 与回滚
+  const snapshot = await captureWorkspaceSnapshot(session.cwd)
   saveBaseline({
     sessionId: session.id,
     repoRoot: '',
     baseRef: 'snapshot',
     baseCommit: null,
-    untracked: snapshot,
+    untracked: snapshot.entries,
     createdAt: Date.now()
   })
-  log.info('捕获文件快照基线', { sessionId: session.id, files: snapshot.length })
+  saveSnapshotFiles(session.id, snapshot.entries, snapshot.contents)
+  log.info('捕获文件快照基线', {
+    sessionId: session.id,
+    files: snapshot.entries.length,
+    withContent: snapshot.contents.size
+  })
 }
 
 interface BaselineData {
@@ -98,47 +114,69 @@ function toGitBaseline(row: BaselineData): Baseline {
   }
 }
 
+/**
+ * 判断新算出来的改动和库里已有的是否一致。
+ * 运行中的会话每隔一段时间会重算一次，没有变化就不该写库、也不该广播。
+ */
+function sameAsStored(
+  previous: { files: Array<{ path: string; status: string; patch: string | null; additions: number; deletions: number }> } | null,
+  next: ParsedChanges
+): boolean {
+  if (!previous) return false
+  if (previous.files.length !== next.files.length) return false
+  const byPath = new Map(previous.files.map((file) => [file.path, file]))
+  for (const file of next.files) {
+    const prev = byPath.get(file.path)
+    if (!prev) return false
+    if (
+      prev.status !== file.status ||
+      prev.patch !== file.patch ||
+      prev.additions !== file.additions ||
+      prev.deletions !== file.deletions
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 /** 重新计算某个会话的改动集合 */
 export async function refreshChangesForSession(
   session: SessionRecord
 ): Promise<ChangeSetDetail | null> {
   const baselineRow = getBaseline(session.id)
   if (!baselineRow) return null
+  const setId = setOf(session).id
   try {
+    const stored = getChangeSet(setId)
+    let changes
     if (baselineRow.repoRoot) {
-      const baseline = toGitBaseline(baselineRow)
-      const changes = await computeGitChanges(baseline)
-      upsertChangeSet({
-        id: setOf(session).id,
-        sessionId: session.id,
-        agentId: session.agentId,
-        workspaceId: session.workspaceId,
-        repoRoot: baseline.repoRoot,
-        cwd: session.cwd,
-        source: 'git',
-        baseRef: baseline.baseRef,
-        title: session.title,
-        changes
-      })
+      changes = await computeGitChanges(toGitBaseline(baselineRow))
     } else {
-      const snapshot = Array.isArray(baselineRow.untracked)
-        ? (baselineRow.untracked as SnapshotEntry[])
-        : []
-      const changes = await computeSnapshotChanges(session.cwd, snapshot)
-      upsertChangeSet({
-        id: setOf(session).id,
-        sessionId: session.id,
-        agentId: session.agentId,
-        workspaceId: session.workspaceId,
-        repoRoot: '',
-        cwd: session.cwd,
-        source: 'snapshot',
-        baseRef: null,
-        title: session.title,
-        changes
-      })
+      const snapshot = loadSnapshotFiles(session.id)
+      const entries =
+        snapshot.entries.length > 0
+          ? snapshot.entries
+          : (baselineRow.untracked as SnapshotEntry[])
+      changes = await computeSnapshotChanges(session.cwd, entries, snapshot.contents)
     }
-    const detail = getChangeSet(setOf(session).id)
+
+    // 内容没变：不写库、不广播（运行中自动刷新会高频命中这里）
+    if (sameAsStored(stored, changes)) return stored
+
+    upsertChangeSet({
+      id: setId,
+      sessionId: session.id,
+      agentId: session.agentId,
+      workspaceId: session.workspaceId,
+      repoRoot: baselineRow.repoRoot,
+      cwd: session.cwd,
+      source: baselineRow.repoRoot ? 'git' : 'snapshot',
+      baseRef: baselineRow.repoRoot ? baselineRow.baseRef : null,
+      title: session.title,
+      changes
+    })
+    const detail = getChangeSet(setId)
     if (detail) {
       log.info('刷新改动集合', {
         sessionId: session.id,
@@ -218,6 +256,23 @@ function setReviewed(file: ChangeFile, reviewed: ChangeFile['reviewed']): Change
   return file.hunks.map((hunk) => ({ ...hunk, status: reviewed }))
 }
 
+/**
+ * 非 Git 工作区的文件级回滚：把基线内容写回磁盘。
+ * 基线里没有这个文件（会话期间新增的）就是把它删掉。
+ */
+async function revertSnapshotFile(
+  set: { sessionId: string | null; cwd: string },
+  file: ChangeFile
+): Promise<void> {
+  if (!set.sessionId) throw new Error('该改动集合缺少会话信息，无法回滚')
+  const absolute = join(set.cwd, file.path)
+  const content = loadSnapshotContent(set.sessionId, absolute)
+  if (content === undefined) {
+    throw new Error('该文件没有基线内容快照，无法回滚')
+  }
+  await restoreSnapshotFile(set.cwd, file.path, content)
+}
+
 export async function acceptFile(fileId: number): Promise<ChangeSetDetail> {
   const file = getChangeFile(fileId)
   if (!file) throw new Error('文件改动不存在')
@@ -232,23 +287,28 @@ export async function revertFile(fileId: number): Promise<ChangeSetDetail> {
   if (!file) throw new Error('文件改动不存在')
   const set = getChangeSetForFile(fileId)
   if (!set) throw new Error('改动集合不存在')
-  if (!set.repoRoot) throw new Error('非 Git 工作区暂不支持回滚')
 
-  if (file.status === 'added') {
-    const full = assertInside(set.repoRoot, file.path)
-    try {
-      await unlink(full)
-    } catch (error) {
-      throw new Error(`删除新增文件失败: ${String(error)}`)
-    }
-  } else if (file.status === 'deleted') {
-    await exec('git', ['checkout', set.baseRef ?? 'HEAD', '--', file.path], {
-      cwd: set.repoRoot,
-      windowsHide: true
-    })
+  if (set.source === 'snapshot') {
+    // 非 Git 工作区：直接把基线内容写回磁盘
+    await revertSnapshotFile(set, file)
   } else {
-    if (!file.patch) throw new Error('该文件没有可回滚的文本 patch')
-    await applyPatch(set.repoRoot, file.patch, true)
+    if (!set.repoRoot) throw new Error('该改动集合不支持回滚')
+    if (file.status === 'added') {
+      const full = assertInside(set.repoRoot, file.path)
+      try {
+        await unlink(full)
+      } catch (error) {
+        throw new Error(`删除新增文件失败: ${String(error)}`)
+      }
+    } else if (file.status === 'deleted') {
+      await exec('git', ['checkout', set.baseRef ?? 'HEAD', '--', file.path], {
+        cwd: set.repoRoot,
+        windowsHide: true
+      })
+    } else {
+      if (!file.patch) throw new Error('该文件没有可回滚的文本 patch')
+      await applyPatch(set.repoRoot, file.patch, true)
+    }
   }
 
   updateFileReview(fileId, 'reverted', setReviewed(file, 'reverted'))
@@ -275,7 +335,6 @@ export async function revertHunk(fileId: number, hunkIndex: number): Promise<Cha
   if (!file) throw new Error('文件改动不存在')
   const set = getChangeSetForFile(fileId)
   if (!set) throw new Error('改动集合不存在')
-  if (!set.repoRoot) throw new Error('非 Git 工作区暂不支持 hunk 回滚')
   if (file.status === 'added' || file.status === 'deleted') {
     throw new Error('新增 / 删除文件请使用文件级回滚')
   }
@@ -285,7 +344,14 @@ export async function revertHunk(fileId: number, hunkIndex: number): Promise<Cha
   const { header, hunks } = fileHeader(file.patch)
   const body = hunks[hunkIndex]
   if (!body) throw new Error('hunk 片段不存在')
-  await applyPatch(set.repoRoot, `${header}\n${body}`, true)
+  const patch = `${header}\n${body}`
+  if (set.source === 'snapshot') {
+    // 非 Git 工作区：反向应用 patch（路径相对于工作目录）
+    await applyReversePatch(set.cwd, patch)
+  } else {
+    if (!set.repoRoot) throw new Error('该改动集合不支持回滚')
+    await applyPatch(set.repoRoot, patch, true)
+  }
 
   const updated = file.hunks.map((hunk) =>
     hunk.index === hunkIndex ? { ...hunk, status: 'reverted' as const } : hunk
@@ -321,6 +387,7 @@ export async function refreshChanges(input: {
 export async function cleanupSessionChanges(sessionId: string, repoRoot?: string): Promise<void> {
   deleteChangeSetForSession(sessionId)
   deleteBaseline(sessionId)
+  deleteSnapshotFiles(sessionId)
   if (repoRoot) {
     try {
       await exec('git', ['update-ref', '-d', `refs/awp/sessions/${sessionId}`], {

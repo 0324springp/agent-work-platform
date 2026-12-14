@@ -8,6 +8,7 @@ import { createLogger } from '../logger'
 import { recordSessionActivity } from '../activity'
 import { startFileActivity, stopFileActivity } from '../file-activity'
 import { refreshChangesForSession } from '../changes/service'
+import { changeAutoRefresh } from '../changes/auto-refresh'
 import { thumbnailManager } from './thumbnail'
 import { embedManager } from './embed'
 import { killProcessTree } from './process-kill'
@@ -116,6 +117,7 @@ class WindowSessionManager {
       recordSessionActivity(session, 'window', 'GUI 应用已启动', `pid ${pid} · ${agent.resolvedPath}`)
     }
     startFileActivity(session)
+    changeAutoRefresh.attach(session.id)
 
     updateSession(session.id, {
       status: 'running',
@@ -382,6 +384,7 @@ class WindowSessionManager {
     void thumbnailManager.unbind(sessionId)
     void embedManager.detach(sessionId)
     stopFileActivity(sessionId)
+    changeAutoRefresh.detach(sessionId)
 
     const endedAt = Date.now()
     updateSession(sessionId, {
