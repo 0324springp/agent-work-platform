@@ -16,6 +16,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "node --import ./tests/register.mjs --test tests/*.test.ts",
     "verify:release": "node scripts/verify-release.mjs",
+    "release:checksum": "node scripts/write-checksums.mjs",
     "sign:release": "node scripts/sign-release.mjs",
     "build:bridge": "node scripts/build-bridge.mjs",
     "rebuild": "pnpm --filter @awp/desktop rebuild"

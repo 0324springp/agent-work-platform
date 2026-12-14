@@ -1,0 +1,201 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '是否创建 GitHub Release（false = 只构建并上传工作流产物）'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # 与本地开发机（Asia/Shanghai）一致，避免日期相关断言随 runner 默认时区漂移
+  TZ: Asia/Shanghai
+  # 签名策略：required（默认，未签名即失败）| optional（未签名也发，但明确标注未签名）
+  AWP_SIGNATURE_POLICY: ${{ vars.AWP_SIGNATURE_POLICY || 'required' }}
+  # 签名材料由维护者以 GitHub Secrets 注入，仓库里不存放任何证书 / 口令
+  AWP_SIGN_PFX_BASE64: ${{ secrets.AWP_SIGN_PFX_BASE64 }}
+  AWP_SIGN_PFX_PASSWORD: ${{ secrets.AWP_SIGN_PFX_PASSWORD }}
+
+jobs:
+  build:
+    name: 构建 Windows 安装包
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # 预检放在打包之前：配置不对就别浪费时间构建。
+      # 自动更新源只有一个配置点：apps/desktop/update-feed.json 的 url 字段。
+      - name: 检查发布配置
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $feed = Get-Content 'apps\desktop\update-feed.json' -Raw | ConvertFrom-Json
+          if (-not $feed.url) {
+            throw '未配置自动更新源：apps/desktop/update-feed.json 的 url 为空。请先按该文件的 note 填好发布资产的根地址再打 tag（generic provider 会在后面拼 /latest.yml 与安装包文件名），填法见 CONTRIBUTING.md「发版流程」'
+          }
+          if (-not $feed.url.StartsWith('https://')) {
+            throw 'apps/desktop/update-feed.json 的 url 必须是 https:// 开头的绝对地址'
+          }
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $app = (Get-Content 'apps\desktop\package.json' -Raw | ConvertFrom-Json).version
+          if ($pkg -ne $app) {
+            throw "根 package.json 版本 $pkg 与 apps/desktop/package.json 版本 $app 不一致；两处要一起改"
+          }
+          $tag = if ($env:GITHUB_REF_NAME -like 'v*') { $env:GITHUB_REF_NAME } else { '' }
+          if ($tag -and $tag.Substring(1) -ne $pkg) {
+            throw "tag $tag 与 package.json 版本 $pkg 不一致；请先改版本号再打 tag"
+          }
+          Write-Output "版本 $pkg，更新源 $($feed.url)，签名策略 $env:AWP_SIGNATURE_POLICY"
+
+      # Rust 工具链 + crate 缓存：bridge 用官方 crates.io 源构建，
+      # 缓存 ~/.cargo/registry 让第二次构建不再重新下载依赖。
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/agent-bridge/target
+          key: bridge-${{ runner.os }}-${{ hashFiles('native/agent-bridge/Cargo.lock') }}
+          restore-keys: |
+            bridge-${{ runner.os }}-
+
+      - name: Build Rust bridge
+        run: pnpm build:bridge
+
+      - name: Build desktop
+        run: pnpm build
+
+      - name: Package (NSIS)
+        run: pnpm --filter @awp/desktop dist
+
+      # 签名：只有维护者注入了 AWP_SIGN_PFX_BASE64 才执行；
+      # 没注入时下面会明确写出「本次发布未签名」，不会假装已签名。
+      - name: 还原签名证书
+        if: env.AWP_SIGN_PFX_BASE64 != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bytes = [Convert]::FromBase64String($env:AWP_SIGN_PFX_BASE64)
+          $path = Join-Path $env:RUNNER_TEMP 'awp-sign.pfx'
+          [IO.File]::WriteAllBytes($path, $bytes)
+          "AWP_SIGN_PFX=$path" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 签名安装包
+        if: env.AWP_SIGN_PFX_BASE64 != ''
+        run: pnpm sign:release
+
+      - name: 记录签名状态
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem 'release\*.exe' | Where-Object { $_.Name -notlike '*.blockmap' } | Select-Object -First 1
+          if (-not $installer) { throw '没有找到 NSIS 安装包' }
+          $sig = Get-AuthenticodeSignature -FilePath $installer.FullName
+          if ($sig.Status -eq 'Valid') {
+            "已签名：$($sig.SignerCertificate.Subject)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+            "AWP_SIGNED=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          } else {
+            "⚠️ 本次发布未签名（Authenticode 状态：$($sig.Status)）。用户安装时会看到「未知发布者」。" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+            "AWP_SIGNED=false" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+
+      - name: 生成 SHA-256 校验文件
+        run: pnpm release:checksum
+
+      # 最后一道门禁：产物存在 / 校验和一致 / latest.yml 元数据一致 / 架构匹配 / 签名状态。
+      # 未签名时按 AWP_SIGNATURE_POLICY 决定是失败（required）还是放行并标注（optional）。
+      - name: 产物自检
+        run: pnpm verify:release
+
+      - name: 上传工作流产物
+        # 失败时也上传一份，方便排查（发布门禁仍由上面的产物自检把关）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-${{ github.run_number }}
+          if-no-files-found: warn
+          path: |
+            release/*.exe
+            release/*.exe.sha256
+            release/SHA256SUMS
+            release/latest.yml
+
+      - name: 创建 GitHub Release
+        if: ${{ github.event_name == 'push' || inputs.publish == true }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = if ($env:GITHUB_REF_NAME -like 'v*') { $env:GITHUB_REF_NAME } else { "v$pkg" }
+          $signed = if ($env:AWP_SIGNED -eq 'true') { '已签名' } else { '未签名（用户安装时 Windows 会提示「未知发布者」）' }
+          $notes = @(
+            "AgentWorkPlatform $pkg（Windows x64）",
+            '',
+            "- 安装包：``AgentWorkPlatform Setup $pkg.exe``",
+            "- 校验文件：``AgentWorkPlatform Setup $pkg.exe.sha256`` / ``SHA256SUMS``",
+            "- 自动更新清单：``latest.yml``",
+            "- 代码签名：$signed",
+            '',
+            '核对 SHA-256：',
+            '```powershell',
+            "Get-FileHash '.\\AgentWorkPlatform Setup $pkg.exe' -Algorithm SHA256",
+            '```'
+            ''
+          ) -join "`n"
+          $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          $notes | Out-File -FilePath $notesFile -Encoding utf8
+          # PowerShell 不会把 glob 展开给原生命令，这里显式列出资产
+          $assets = @(
+            "release\AgentWorkPlatform Setup $pkg.exe",
+            "release\AgentWorkPlatform Setup $pkg.exe.sha256",
+            'release\SHA256SUMS',
+            'release\latest.yml'
+          ) | Where-Object { Test-Path $_ }
+          if ($assets.Count -eq 0) { throw '没有可发布的资产' }
+          gh release create $tag --verify-tag --title "AgentWorkPlatform $pkg" --notes-file $notesFile $assets
+
+      - name: 发布摘要
+        if: always()
+        shell: pwsh
+        run: |
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $signed = if ($env:AWP_SIGNED -eq 'true') { '已签名' } else { '未签名' }
+          "版本 $pkg · 签名 $signed · 产物目录 release/" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

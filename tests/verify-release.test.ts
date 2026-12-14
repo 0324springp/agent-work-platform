@@ -1,0 +1,186 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
+import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+
+/**
+ * 发布产物自检脚本（scripts/verify-release.mjs）的行为约定。
+ *
+ * 这里不依赖真实安装包：脚本只读文件系统，所以用一份临时目录复刻「产物齐全」的
+ * 目录结构，就能把四种判定跑实：
+ *   产物齐全 + 允许未签名 → 0
+ *   产物缺失             → 2
+ *   未签名（未放行）     → 5
+ */
+const root = resolve(import.meta.dirname, '..')
+const script = join(root, 'scripts', 'verify-release.mjs')
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const version = pkg.version
+const product = 'AgentWorkPlatform'
+const installerName = `${product} Setup ${version}.exe`
+const MIN_INSTALLER_BYTES = 50 * 1024 * 1024
+
+function writeFileWithSize(file: string, size: number): void {
+  mkdirSync(dirname(file), { recursive: true })
+  const fd = openSync(file, 'w')
+  try {
+    writeSync(fd, Buffer.alloc(Math.min(size, 4096)))
+    if (size > 4096) ftruncateSync(fd, size)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * 造一个带合法 PE 头（machine = x64）的 exe。
+ * 脚本靠 PE 头判定架构，Get-AuthenticodeSignature 也只有拿到合法 PE 才会
+ * 报「NotSigned」而不是「UnknownError」——否则测不出未签名这条分支。
+ */
+function writePeX64(file: string, size = 2048): void {
+  mkdirSync(dirname(file), { recursive: true })
+  const buf = Buffer.alloc(1024)
+  buf.write('MZ', 0, 'ascii')
+  buf.writeUInt32LE(0x80, 0x3c)
+  buf.write('PE\0\0', 0x80, 'ascii')
+  buf.writeUInt16LE(0x8664, 0x84)
+  buf.writeUInt16LE(0, 0x86)
+  buf.writeUInt16LE(0xf0, 0x94)
+  buf.writeUInt16LE(0x20b, 0x98)
+  const fd = openSync(file, 'w')
+  try {
+    writeSync(fd, buf)
+    ftruncateSync(fd, size)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+interface Fixture {
+  dir: string
+  installer: string
+  checksumFile: string
+  latestYml: string
+}
+
+function createFixture(): Fixture {
+  const dir = mkdtempSync(join(tmpdir(), 'awp-verify-'))
+  const installer = join(dir, installerName)
+  writePeX64(installer, MIN_INSTALLER_BYTES)
+
+  const unpacked = join(dir, 'win-unpacked')
+  const resources = join(unpacked, 'resources')
+  const nativeDir = join(resources, 'app.asar.unpacked', 'node_modules')
+  writePeX64(join(unpacked, `${product}.exe`))
+  writeFileWithSize(join(resources, 'app.asar'), 2048)
+  writeFileWithSize(join(resources, 'agent-bridge.exe'), 2048)
+  writeFileWithSize(join(nativeDir, 'better-sqlite3', 'prebuilds', 'win32-x64.node'), 2048)
+  writeFileWithSize(join(nativeDir, 'node-pty', 'build', 'Release', 'conpty', 'conpty.dll'), 2048)
+  writeFileWithSize(join(nativeDir, 'node-pty', 'build', 'Release', 'conpty', 'OpenConsole.exe'), 2048)
+
+  const sha256 = createHash('sha256').update(readFileSync(installer)).digest('hex')
+  const sha512 = createHash('sha512').update(readFileSync(installer)).digest('base64')
+  const checksumFile = join(dir, `${installerName}.sha256`)
+  writeFileSync(checksumFile, `${sha256}  ${installerName}\n`, 'utf8')
+
+  const latestYml = join(dir, 'latest.yml')
+  writeFileSync(
+    latestYml,
+    [
+      `version: ${version}`,
+      'files:',
+      `  - url: ${installerName}`,
+      `    sha512: ${sha512}`,
+      `    size: ${MIN_INSTALLER_BYTES}`,
+      `path: ${installerName}`,
+      `sha512: ${sha512}`,
+      "releaseDate: '2026-01-01T00:00:00.000Z'",
+      ''
+    ].join('\n'),
+    'utf8'
+  )
+
+  return { dir, installer, checksumFile, latestYml }
+}
+
+interface RunResult {
+  status: number
+  stdout: string
+  stderr: string
+}
+
+function runVerify(releaseDir: string, env: Record<string, string> = {}): RunResult {
+  const result = spawnSync(
+    process.execPath,
+    [script, '--release-dir', releaseDir, '--version', version, '--tag', `v${version}`],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, ...env }
+    }
+  )
+  return { status: result.status ?? -1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
+}
+
+test('产物齐全且明确允许未签名时退出码为 0', () => {
+  const fixture = createFixture()
+  try {
+    const result = runVerify(fixture.dir, { AWP_ALLOW_UNSIGNED: '1' })
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, /未签名/)
+    assert.match(result.stdout, /未满足项 1 项/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+test('缺少安装包时退出码为 2（产物缺失）', () => {
+  const fixture = createFixture()
+  try {
+    rmSync(fixture.installer)
+    const result = runVerify(fixture.dir)
+    assert.equal(result.status, 2, result.stdout + result.stderr)
+    assert.match(result.stdout, /文件缺失/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+test('SHA-256 与校验文件不一致时退出码为 3', () => {
+  const fixture = createFixture()
+  try {
+    writeFileSync(fixture.checksumFile, `${'0'.repeat(64)}  ${installerName}\n`, 'utf8')
+    const result = runVerify(fixture.dir)
+    assert.equal(result.status, 3, result.stdout + result.stderr)
+    assert.match(result.stdout, /不一致/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+test('latest.yml 版本与 tag 不一致时退出码为 4（元数据不一致）', () => {
+  const fixture = createFixture()
+  try {
+    const yml = readFileSync(fixture.latestYml, 'utf8').replace(`version: ${version}`, 'version: 9.9.9')
+    writeFileSync(fixture.latestYml, yml, 'utf8')
+    const result = runVerify(fixture.dir)
+    assert.equal(result.status, 4, result.stdout + result.stderr)
+    assert.match(result.stdout, /latest\.yml 版本/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+test('未签名且未放行时退出码为 5（签名未满足）', () => {
+  const fixture = createFixture()
+  try {
+    const result = runVerify(fixture.dir)
+    assert.equal(result.status, 5, result.stdout + result.stderr)
+    assert.match(result.stdout, /未签名/)
+    assert.match(result.stderr, /签名未满足/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})

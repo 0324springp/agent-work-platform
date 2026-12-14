@@ -1,26 +1,136 @@
 #!/usr/bin/env node
 /**
- * 发布产物自检：检查 pnpm dist 的产物是否完整、原生依赖是否打进包。
+ * 发布产物自检：判定一份 Windows 发布产物是否「可发布」。
+ *
  * 零第三方依赖，只读文件系统，不改动任何产物。
- * 用法：pnpm verify:release
- *      AWP_REQUIRE_SIGNATURE=1 pnpm verify:release   # 签名缺失由 WARN 升级为 FAIL
+ *
+ * 检查项：
+ *   1. 产物存在      安装包 / SHA-256 校验文件 / latest.yml / 解包目录与原生依赖
+ *   2. 校验和一致    安装包 SHA-256 与 .sha256 文件一致；latest.yml 的 sha512 与实物一致
+ *   3. 元数据一致    latest.yml 的 version 与 tag / package.json 一致；path 与安装包文件名一致
+ *   4. 架构匹配      解包主程序是 PE 头，机器类型与配置的架构一致；安装包文件名符合命名规则
+ *   5. 签名状态      有证书必须 Valid；无证书明确报「未签名」并以非零退出码标为未满足项
+ *
+ * 用法：
+ *   pnpm verify:release
+ *   node scripts/verify-release.mjs --release-dir release --version 0.2.0 --tag v0.2.0
+ *
+ * 环境变量：
+ *   AWP_RELEASE_DIR=<目录>       产物目录，默认 release/
+ *   AWP_RELEASE_VERSION=<版本>   期望版本，默认取 tag / 根 package.json
+ *   AWP_RELEASE_TAG=<tag>        期望 tag，默认取 GITHUB_REF_NAME
+ *   AWP_SIGNATURE_POLICY=required|optional  签名门禁策略，默认 required（未签名即失败）
+ *   AWP_REQUIRE_SIGNATURE=0      旧开关，等价于 optional
+ *   AWP_ALLOW_UNSIGNED=1         旧开关，等价于 optional：仍打印未满足项，退出码 0
+ *
+ * 退出码（便于 CI 判定失败原因）：
+ *   0 全部通过
+ *   1 用法错误
+ *   2 产物缺失
+ *   3 校验和不符
+ *   4 元数据不一致（版本 / tag / 架构 / 文件名）
+ *   5 签名未满足（未签名或签名无效）
  */
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { execFile } from 'node:child_process'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-const version = pkg.version
-const requireSignature = process.env.AWP_REQUIRE_SIGNATURE === '1'
-const releaseDir = join(root, 'release')
+
+/* ----------------------------- 参数与配置 ----------------------------- */
+
+const EXIT = {
+  OK: 0,
+  USAGE: 1,
+  MISSING: 2,
+  CHECKSUM: 3,
+  METADATA: 4,
+  SIGNATURE: 5
+}
+
+/** 失败类别 → 退出码；多个失败同时出现时按此顺序取第一个 */
+const CLASS_EXIT = {
+  missing: EXIT.MISSING,
+  checksum: EXIT.CHECKSUM,
+  metadata: EXIT.METADATA,
+  signature: EXIT.SIGNATURE
+}
+
+function parseArgs(argv) {
+  const args = { releaseDir: null, version: null, tag: null, product: null, arch: null }
+  for (let i = 0; i < argv.length; i += 1) {
+    const key = argv[i]
+    const value = argv[i + 1]
+    switch (key) {
+      case '--release-dir':
+      case '--version':
+      case '--tag':
+      case '--product':
+      case '--arch':
+        if (!value || value.startsWith('--')) {
+          console.error(`参数 ${key} 缺少取值`)
+          process.exit(EXIT.USAGE)
+        }
+        args[key.replace('--', '').replace('-', '')] = value
+        i += 1
+        break
+      case '--help':
+      case '-h':
+        console.log('用法：node scripts/verify-release.mjs [--release-dir <目录>] [--version <版本>] [--tag <tag>] [--product <名称>] [--arch <架构>]')
+        process.exit(EXIT.OK)
+      default:
+        console.error(`未知参数：${key}`)
+        process.exit(EXIT.USAGE)
+    }
+  }
+  return args
+}
+
+const args = parseArgs(process.argv.slice(2))
+
+const releaseDir = resolve(root, args.releasedir || process.env.AWP_RELEASE_DIR || 'release')
+const tag = args.tag || process.env.AWP_RELEASE_TAG || process.env.GITHUB_REF_NAME || ''
+const pkgVersion = pkg.version
+const expectedVersion = args.version || process.env.AWP_RELEASE_VERSION || (tag ? tag.replace(/^v/, '') : pkgVersion)
+const expectedArch = args.arch || 'x64'
+/**
+ * 签名策略：
+ *   required（默认）未签名 → FAIL，退出码 5
+ *   optional           未签名 → 记为未满足项并明确打印，退出码 0
+ * 兼容旧开关：AWP_REQUIRE_SIGNATURE=0 等价于 optional，AWP_ALLOW_UNSIGNED=1 等价于 optional。
+ */
+const signaturePolicy = (
+  process.env.AWP_SIGNATURE_POLICY ||
+  (process.env.AWP_REQUIRE_SIGNATURE === '0' ? 'optional' : 'required')
+).toLowerCase()
+const allowUnsigned = signaturePolicy === 'optional' || process.env.AWP_ALLOW_UNSIGNED === '1'
+
+/** 产品名以 electron-builder 配置为准，解析不到时回落到仓库里的默认值 */
+function readProductName() {
+  if (args.product) return args.product
+  const builderConfig = join(root, 'apps', 'desktop', 'electron-builder.yml')
+  if (existsSync(builderConfig)) {
+    const matched = readFileSync(builderConfig, 'utf8').match(/^productName:\s*(.+)$/m)
+    if (matched) return matched[1].trim().replace(/^['"]|['"]$/g, '')
+  }
+  return 'AgentWorkPlatform'
+}
+
+const product = readProductName()
+const installerName = `${product} Setup ${expectedVersion}.exe`
+const installer = join(releaseDir, installerName)
+const checksumFile = join(releaseDir, `${installerName}.sha256`)
+const latestYml = join(releaseDir, 'latest.yml')
 const unpacked = join(releaseDir, 'win-unpacked')
 const resources = join(unpacked, 'resources')
-const native = join(resources, 'app.asar.unpacked', 'node_modules')
-const installer = join(releaseDir, `AgentWorkPlatform Setup ${version}.exe`)
+const nativeDir = join(resources, 'app.asar.unpacked', 'node_modules')
+
+/* ------------------------------ 工具函数 ------------------------------ */
 
 function formatSize(bytes) {
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -28,88 +138,304 @@ function formatSize(bytes) {
   return `${bytes} B`
 }
 
-const checks = [
-  { name: 'NSIS 安装包', path: installer, min: 50 * 1024 * 1024 },
-  { name: '主程序 exe', path: join(unpacked, 'AgentWorkPlatform.exe'), min: 1024 },
-  { name: '应用包 app.asar', path: join(resources, 'app.asar'), min: 1024 },
-  { name: 'Rust bridge', path: join(resources, 'agent-bridge.exe'), min: 1024 },
-  {
-    name: 'better-sqlite3 (win32-x64)',
-    path: join(native, 'better-sqlite3', 'prebuilds', 'win32-x64.node'),
-    min: 1024
-  },
-  {
-    name: 'node-pty ConPTY 运行时',
-    path: join(native, 'node-pty', 'build', 'Release', 'conpty', 'conpty.dll'),
-    min: 1024
-  },
-  {
-    name: 'node-pty OpenConsole',
-    path: join(native, 'node-pty', 'build', 'Release', 'conpty', 'OpenConsole.exe'),
-    min: 1024
-  },
-  { name: '应用图标', path: join(root, 'apps', 'desktop', 'build', 'icon.ico'), min: 1024 }
-]
-
-function checkFile({ name, path, min }) {
-  if (!existsSync(path)) return { name, status: 'FAIL', detail: '文件缺失' }
-  const size = statSync(path).size
-  if (size < min) return { name, status: 'FAIL', detail: `体积异常 ${formatSize(size)}` }
-  return { name, status: 'PASS', detail: formatSize(size) }
+function sha256(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex')
 }
 
-/** 首发可能未签名，未签名只提示不算失败；AWP_REQUIRE_SIGNATURE=1 时升级为硬门禁 */
+function sha512Base64(file) {
+  return createHash('sha512').update(readFileSync(file)).digest('base64')
+}
+
+/** 读 PE 头的机器类型：0x8664=x64 / 0x14c=x86 / 0xAA64=arm64 */
+function readPeMachine(file) {
+  const fd = readFileSync(file)
+  if (fd.length < 0x40 || fd[0] !== 0x4d || fd[1] !== 0x5a) return null
+  const peOffset = fd.readUInt32LE(0x3c)
+  if (peOffset + 6 > fd.length) return null
+  if (fd.readUInt32LE(peOffset) !== 0x00004550) return null
+  return fd.readUInt16LE(peOffset + 4)
+}
+
+const PE_MACHINE = {
+  0x8664: 'x64',
+  0x14c: 'x86',
+  0xaa64: 'arm64'
+}
+
+/* -------------------------------- 检查 -------------------------------- */
+
+const results = []
+
+function record(name, status, detail, failClass) {
+  results.push({ name, status, detail, failClass })
+}
+
+function checkFile(name, path, min, failClass = 'missing') {
+  if (!existsSync(path)) {
+    record(name, 'FAIL', `文件缺失：${path}`, failClass)
+    return false
+  }
+  const size = statSync(path).size
+  if (min > 0 && size < min) {
+    record(name, 'FAIL', `体积异常 ${formatSize(size)}（期望 ≥ ${formatSize(min)}）`, failClass)
+    return false
+  }
+  record(name, 'PASS', formatSize(size))
+  return true
+}
+
+// 1) 产物存在
+const installerExists = checkFile('NSIS 安装包', installer, 50 * 1024 * 1024)
+checkFile('SHA-256 校验文件', checksumFile, 1)
+checkFile('latest.yml（自动更新清单）', latestYml, 1)
+checkFile('主程序 exe', join(unpacked, `${product}.exe`), 1024)
+checkFile('应用包 app.asar', join(resources, 'app.asar'), 1024)
+checkFile('Rust bridge', join(resources, 'agent-bridge.exe'), 1024)
+checkFile(
+  'better-sqlite3 (win32-x64)',
+  join(nativeDir, 'better-sqlite3', 'prebuilds', 'win32-x64.node'),
+  1024
+)
+checkFile(
+  'node-pty ConPTY 运行时',
+  join(nativeDir, 'node-pty', 'build', 'Release', 'conpty', 'conpty.dll'),
+  1024
+)
+checkFile(
+  'node-pty OpenConsole',
+  join(nativeDir, 'node-pty', 'build', 'Release', 'conpty', 'OpenConsole.exe'),
+  1024
+)
+checkFile('应用图标', join(root, 'apps', 'desktop', 'build', 'icon.ico'), 1024)
+
+// 2) 校验和一致
+if (installerExists) {
+  const actualSha256 = sha256(installer)
+  if (!existsSync(checksumFile)) {
+    record('安装包 SHA-256 比对', 'FAIL', '缺少 .sha256 校验文件，无法比对', 'checksum')
+  } else {
+    const raw = readFileSync(checksumFile, 'utf8').trim()
+    const line = raw.split(/\r?\n/).find((item) => item.trim().length > 0) ?? ''
+    const match = line.match(/^([0-9a-fA-F]{64})\s+\*?(.+)$/)
+    if (!match) {
+      record('安装包 SHA-256 比对', 'FAIL', `校验文件格式无法解析：${raw.slice(0, 80)}`, 'checksum')
+    } else {
+      const [, expected, listedName] = match
+      if (expected.toLowerCase() !== actualSha256) {
+        record(
+          '安装包 SHA-256 比对',
+          'FAIL',
+          `不一致：文件 ${actualSha256.slice(0, 16)}… / 校验文件 ${expected.toLowerCase().slice(0, 16)}…`,
+          'checksum'
+        )
+      } else if (basename(listedName.trim()) !== installerName) {
+        record(
+          '安装包 SHA-256 比对',
+          'FAIL',
+          `校验文件指向的是 ${basename(listedName.trim())}，不是 ${installerName}`,
+          'checksum'
+        )
+      } else {
+        record('安装包 SHA-256 比对', 'PASS', actualSha256)
+      }
+    }
+  }
+}
+
+// 3) 元数据一致：latest.yml 的版本 / 路径 / sha512
+if (existsSync(latestYml) && installerExists) {
+  const yml = readFileSync(latestYml, 'utf8')
+  const ymlVersion = yml.match(/^version:\s*(.+)$/m)?.[1]?.trim()
+  const ymlPath = yml.match(/^path:\s*(.+)$/m)?.[1]?.trim()
+  const ymlSha512 = yml.match(/^sha512:\s*(.+)$/m)?.[1]?.trim()
+
+  if (ymlVersion !== expectedVersion) {
+    record(
+      'latest.yml 版本',
+      'FAIL',
+      `latest.yml 写的是 ${ymlVersion ?? '（缺失）'}，期望 ${expectedVersion}`,
+      'metadata'
+    )
+  } else {
+    record('latest.yml 版本', 'PASS', ymlVersion)
+  }
+
+  if (ymlPath !== installerName) {
+    record(
+      'latest.yml 产物路径',
+      'FAIL',
+      `latest.yml 指向 ${ymlPath ?? '（缺失）'}，实际文件 ${installerName}`,
+      'metadata'
+    )
+  } else {
+    record('latest.yml 产物路径', 'PASS', ymlPath)
+  }
+
+  if (!ymlSha512) {
+    record('latest.yml sha512', 'FAIL', 'latest.yml 缺少 sha512', 'checksum')
+  } else {
+    const actual = sha512Base64(installer)
+    if (actual !== ymlSha512) {
+      record('latest.yml sha512', 'FAIL', '与安装包实物不一致（自动更新会校验这一项）', 'checksum')
+    } else {
+      record('latest.yml sha512', 'PASS', '与安装包实物一致')
+    }
+  }
+
+  if (tag) {
+    const tagVersion = tag.replace(/^v/, '')
+    if (tagVersion !== expectedVersion) {
+      record(
+        'tag 与版本对齐',
+        'FAIL',
+        `tag ${tag} 对应版本 ${tagVersion}，期望 ${expectedVersion}`,
+        'metadata'
+      )
+    } else {
+      record('tag 与版本对齐', 'PASS', `${tag} → ${expectedVersion}`)
+    }
+  }
+} else if (!existsSync(latestYml)) {
+  record('latest.yml 版本', 'FAIL', '缺少 latest.yml，自动更新通道无法工作', 'metadata')
+}
+
+// 版本与根 package.json 对齐（tag / 显式版本 / package.json 三者必须一致）
+if (expectedVersion !== pkgVersion) {
+  record(
+    'package.json 版本',
+    'FAIL',
+    `期望版本 ${expectedVersion}，根 package.json 是 ${pkgVersion}`,
+    'metadata'
+  )
+} else {
+  record('package.json 版本', 'PASS', pkgVersion)
+}
+
+// 4) 架构与文件名匹配
+const mainExe = join(unpacked, `${product}.exe`)
+if (existsSync(mainExe)) {
+  const machine = readPeMachine(mainExe)
+  const actualArch = machine === null ? null : PE_MACHINE[machine]
+  if (!actualArch) {
+    record('主程序架构', 'FAIL', `无法解析 PE 机器类型（0x${(machine ?? 0).toString(16)}）`, 'metadata')
+  } else if (actualArch !== expectedArch) {
+    record('主程序架构', 'FAIL', `主程序是 ${actualArch}，配置要求 ${expectedArch}`, 'metadata')
+  } else {
+    record('主程序架构', 'PASS', `${actualArch}（PE machine 0x${machine.toString(16)}）`)
+  }
+}
+
+const expectedName = `${product} Setup ${expectedVersion}.exe`
+if (basename(installer) === expectedName) {
+  record('安装包命名', 'PASS', expectedName)
+} else {
+  record('安装包命名', 'FAIL', `文件名应为 ${expectedName}`, 'metadata')
+}
+
+// 5) 签名状态
 async function checkSignature() {
-  if (process.platform !== 'win32' || !existsSync(installer)) {
-    return { name: '代码签名', status: 'SKIP', detail: '非 Windows 或无安装包' }
+  if (process.platform !== 'win32') {
+    record('代码签名', 'SKIP', '非 Windows 平台，跳过')
+    return
+  }
+  if (!existsSync(installer)) {
+    record('代码签名', 'SKIP', '没有安装包，跳过')
+    return
   }
   const quoted = installer.replace(/'/g, "''")
+  const script = [
+    `$s = Get-AuthenticodeSignature -FilePath '${quoted}'`,
+    `$ts = if ($s.TimeStamperCertificate) { $s.TimeStamperCertificate.Subject } else { '' }`,
+    "($s.Status.ToString()) + '|' + ($s.SignerCertificate.Subject) + '|' + $ts"
+  ].join('; ')
+  let status
+  let subject
+  let timestamp
   try {
     const { stdout } = await exec(
       'powershell',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        `$s = Get-AuthenticodeSignature -FilePath '${quoted}'; $s.Status.ToString() + '|' + $s.SignerCertificate.Subject`
-      ],
-      { timeout: 20000, windowsHide: true }
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { timeout: 30000, windowsHide: true }
     )
-    const [status, subject] = stdout.trim().split('|')
-    if (status === 'Valid') return { name: '代码签名', status: 'PASS', detail: subject || 'Valid' }
-    return {
-      name: '代码签名',
-      status: requireSignature ? 'FAIL' : 'WARN',
-      detail: `${status || '未知'} — ${requireSignature ? '严格模式要求有效签名' : '发布前需配置证书'}`
-    }
+    const parts = stdout.trim().split('|')
+    status = parts[0] || 'Unknown'
+    subject = parts[1] || ''
+    timestamp = parts[2] || ''
   } catch (error) {
-    return { name: '代码签名', status: 'SKIP', detail: `无法检查：${String(error).slice(0, 60)}` }
+    record('代码签名', 'FAIL', `无法读取签名状态：${String(error).slice(0, 80)}`, 'signature')
+    return
   }
+
+  if (status === 'Valid') {
+    record('代码签名', 'PASS', `${subject || '已签名'}${timestamp ? `（时间戳 ${timestamp}）` : ''}`)
+    return
+  }
+  if (status === 'NotSigned') {
+    record(
+      '代码签名',
+      allowUnsigned ? 'UNMET' : 'FAIL',
+      allowUnsigned
+        ? '未签名（未满足项，已按 AWP_ALLOW_UNSIGNED=1 放行）：用户安装时仍会看到「未知发布者」'
+        : '未签名：没有有效 Authenticode 签名，用户安装时会看到「未知发布者」',
+      'signature'
+    )
+    return
+  }
+  record('代码签名', 'FAIL', `签名状态 ${status}${subject ? `（${subject}）` : ''}，要求 Valid`, 'signature')
 }
 
-const results = checks.map(checkFile)
-results.push(await checkSignature())
+await checkSignature()
 
-console.log(`\n发布产物自检 · AgentWorkPlatform ${version}\n`)
+/* -------------------------------- 汇总 -------------------------------- */
+
+const failed = results.filter((item) => item.status === 'FAIL')
+const unmet = results.filter((item) => item.status === 'UNMET')
+const passed = results.filter((item) => item.status === 'PASS')
+
+console.log(`\n发布产物自检 · ${product} ${expectedVersion}`)
+console.log(`  产物目录  ${releaseDir}`)
+console.log(`  期望 tag  ${tag || '（未提供）'}\n`)
+
 const width = Math.max(...results.map((item) => item.name.length))
 for (const item of results) {
   console.log(`  ${item.status.padEnd(5)}  ${item.name.padEnd(width)}  ${item.detail}`)
 }
 
-const failed = results.filter((item) => item.status === 'FAIL')
-const warned = results.filter((item) => item.status === 'WARN')
-console.log(`\n通过 ${results.filter((r) => r.status === 'PASS').length} 项，失败 ${failed.length} 项，待办 ${warned.length} 项`)
-if (existsSync(installer)) {
-  const { createHash } = await import('node:crypto')
-  console.log(`\n安装包 SHA-256：${createHash('sha256').update(readFileSync(installer)).digest('hex')}`)
+console.log(
+  `\n通过 ${passed.length} 项，失败 ${failed.length} 项，未满足项 ${unmet.length} 项`
+)
+
+if (unmet.length > 0) {
+  console.log('未满足项：')
+  for (const item of unmet) console.log(`  - ${item.name}：${item.detail}`)
 }
-if (warned.length > 0) {
-  console.log('提示：首发可能未签名，安装时提示「未知发布者」属预期状态，见 README「安装提示」。')
-}
+
 if (failed.length > 0) {
-  const signatureMissing = failed.some((item) => item.name === '代码签名')
-  console.error(signatureMissing
-    ? '签名缺失：请先完成代码签名，或去掉 AWP_REQUIRE_SIGNATURE=1 重跑。'
-    : '产物不完整，请先执行 pnpm dist 重新打包。')
-  process.exitCode = 1
+  console.error('\n未通过的项目：')
+  for (const item of failed) console.error(`  - ${item.name}：${item.detail}`)
 }
+
+const failClasses = [...new Set(failed.map((item) => item.failClass).filter(Boolean))]
+const exitCode = failClasses.length > 0 ? CLASS_EXIT[failClasses[0]] : EXIT.OK
+
+const EXIT_MEANING = {
+  [EXIT.OK]: '全部通过',
+  [EXIT.USAGE]: '用法错误',
+  [EXIT.MISSING]: '产物缺失',
+  [EXIT.CHECKSUM]: '校验和不符',
+  [EXIT.METADATA]: '元数据不一致',
+  [EXIT.SIGNATURE]: '签名未满足'
+}
+console.log(`\n退出码 ${exitCode}（${EXIT_MEANING[exitCode]}）`)
+
+if (exitCode === EXIT.SIGNATURE) {
+  console.error(
+    '签名未满足：产物未签名。\n' +
+      '  · 要发布已签名版本：注入证书后执行 pnpm sign:release（见 CONTRIBUTING「发版流程」）。\n' +
+      '  · 要明知名义下发布未签名版本：AWP_ALLOW_UNSIGNED=1 pnpm verify:release（仍会打印未满足项）。'
+  )
+} else if (exitCode !== EXIT.OK) {
+  console.error('产物不满足发布条件，请按上面的失败项修正后重跑。')
+}
+
+process.exit(exitCode)

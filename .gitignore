@@ -3,6 +3,8 @@ target/
 out/
 dist/
 release/
+# 打包产物目录的变体（electron-builder 的 AWP_RELEASE_OUTPUT 指定的目录）
+release-*/
 *.log
 *.tsbuildinfo
 .DS_Store
