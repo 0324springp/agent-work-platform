@@ -49,7 +49,42 @@ jobs:
         run: pnpm typecheck
 
       # 桌面端构建不依赖 Rust bridge 二进制，可独立跑通。
-      # pnpm build:bridge 用的是 cargo build --offline（依赖本机 crate 缓存），
-      # 暂不纳入 CI；要做可验证发布构建时再单独处理，详见 CONTRIBUTING.md。
+      # bridge 的编译由下面的 bridge job 单独验证。
       - name: Build desktop
         run: pnpm build
+
+  bridge:
+    name: Rust bridge
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      # Rust 工具链（仓库要求 1.100+）
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # 缓存 crate 源与编译产物：官方 crates.io 源 + 锁文件哈希，
+      # 命中缓存时构建只需几分钟。
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/agent-bridge/target
+          key: bridge-${{ runner.os }}-${{ hashFiles('native/agent-bridge/Cargo.lock') }}
+          restore-keys: |
+            bridge-${{ runner.os }}-
+
+      # 干净 runner 上没有任何 crate 缓存，必须联网从 crates.io 拉依赖。
+      # 脚本默认就是联网构建（--locked 保证锁文件不被改动），
+      # 国内网络慢时可切镜像：$env:AWP_CARGO_MIRROR='rsproxy'。
+      - name: Build Rust bridge
+        run: pnpm build:bridge
