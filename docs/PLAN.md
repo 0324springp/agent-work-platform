@@ -64,13 +64,15 @@ apps/desktop
  ├─ main/       进程监管、PTY、fs watch、SQLite、会话发现
  ├─ preload/    contextIsolation + 类型化 IPC
  └─ renderer/   React + Vite + xterm.js
-packages/core       领域模型、Event Store、Session Store、调度
+packages/core       领域模型、IPC 契约与纯逻辑（等待检测 / 改动信号 / live↔archive 配对）
 packages/registry   Agent 注册表 + 声明式清单
-packages/adapters   每个 Agent 一个目录（解析器统一在 packages/parsers）
-packages/parsers    各家 output / 会话文件 → 统一事件
-packages/ui         共享组件（Transcript / Diff / TerminalTab）
+packages/parsers    各家 output / 会话文件 → 统一事件（8 个 parser）
+packages/adapters   空壳：15 行，只有 AgentAdapter 接口与版本常量，无实现、无引用方
+packages/ui         空壳：6 行，只有一个 clsx 包装函数 cn（渲染层 11 处引用）
 native/agent-bridge 原生助手（已定 Rust + windows crate，见 ROADMAP M3）
 ```
+
+> 实现现状订正（2026-12-14）：Event Store / Session Store 目前落在 `apps/desktop/src/main/db`，不在 `packages/core`；`packages/adapters`（15 行）与 `packages/ui`（6 行）都只是占位空壳，分别被 `tsconfig.node.json` / `tsconfig.web.json` 纳入编译，但没有任何分层实现。删除这两个包是下一步任务。
 
 ## 4. Agent 接入矩阵
 
@@ -148,8 +150,8 @@ Artifact    id, sessionId, kind, path
 |---|---|
 | 1 | 部分落实：GUI 的 SQLite 用 `readonly` 打开、不碰凭据表；`immutable=1` 在 better-sqlite3 13.x 不可用，快照复制尚未实现 |
 | 2 | 已落实：Job Object + `TerminateJobObject` + `taskkill /T /F` 双保险，bridge 崩溃即回收进程树 |
-| 3 | **未落实**：同一 workspace 的写型会话互斥仍靠约定，没有代码级检查 |
-| 4 | 已落实：56 个 invoke 通道全部经 zod 校验，contextIsolation 开启，渲染层无 Node 能力、无 XSS sink |
+| 3 | 已落实：同一 workspace 的写型会话互斥在启动前做代码级检查（`apps/desktop/src/main/sessions/guard.ts`），同 workspace 下已有 running / waiting 的写型会话时拒绝再启动一个；readonly 类 Agent 不计入 |
+| 4 | 已落实：invoke 通道共 64 个（另有 11 个事件通道），其中已接线的 63 个全部经 zod 校验（`archive:import-for-session` 仅在常量表声明、尚未注册），contextIsolation 开启，渲染层无 Node 能力、无 XSS sink |
 | 5 | 已落实：全部落在 `%APPDATA%AgentWorkPlatform/data` |
 | 6 | 部分落实：start / stop 幂等；`requestId` 尚未引入，remove 仍非幂等 |
 | 7 | 已落实：原生调用只走子进程，管道加了仅当前用户可访问的 ACL，单个方法 panic 被捕获、不再带走整个 bridge |
