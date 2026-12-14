@@ -97,6 +97,7 @@ import {
   writeNotificationPrefs
 } from './preferences'
 import { listHistoryEvents, listHistorySessions } from './history/service'
+import { assertNoConflictingWriter } from './sessions/guard'
 import {
   findSessionByArchiveId,
   setSessionArchiveLink
@@ -262,6 +263,9 @@ export function registerIpc(): void {
     const agent = getAgent(session.agentId)
     if (!agent) throw new Error('Agent 不可用')
 
+    // 红线 #3：同一工作区不允许两个写型会话并发
+    assertNoConflictingWriter(session)
+
     await ensureBaseline(session)
 
     if (session.mode === 'window') {
@@ -304,6 +308,8 @@ export function registerIpc(): void {
           await sleep(150)
         }
       }
+      // 先停下自己，再检查工作区里还有没有别的写型会话
+      assertNoConflictingWriter(session)
       await windowSessionManager.start(session, agent)
       startFileActivity(session)
       return
@@ -315,6 +321,7 @@ export function registerIpc(): void {
         await sleep(150)
       }
     }
+    assertNoConflictingWriter(session)
     ptyManager.start(session, agent, input.cols, input.rows, input.initialInput)
     startFileActivity(session)
     broadcast(IPC.evtSessionsChanged, {
