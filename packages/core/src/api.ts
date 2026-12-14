@@ -9,11 +9,13 @@ import type {
   GitFileDiff,
   GitRepo,
   GitStatus,
+  NotificationPrefs,
   PtyDataEvent,
   PtyExitEvent,
   SessionRecord,
   SessionScrollback,
   SessionsChangedEvent,
+  SessionStatus,
   TerminalPrefs,
   TranscriptInput,
   WorkspaceRecord
@@ -33,6 +35,23 @@ import type {
   SessionStartInput,
   WorkspaceCreateInput
 } from './ipc'
+
+/** 会话等待状态变化事件 */
+export interface SessionWaitingEvent {
+  sessionId: string
+  waiting: boolean
+  reason: string | null
+  status: SessionStatus | null
+  waitingSince: number | null
+}
+
+/** 系统通知事件（点击后跳回对应会话） */
+export interface NotificationEvent {
+  sessionId: string
+  title: string
+  body: string
+  kind: 'waiting' | 'finished' | 'error'
+}
 
 /** preload 暴露到 window.awp 的完整契约 */
 export interface AwpApi {
@@ -92,6 +111,8 @@ export interface AwpApi {
     setAppearance(mode: AppearanceMode): Promise<AppearanceMode>
     getLaunchAtLogin(): Promise<boolean>
     setLaunchAtLogin(enabled: boolean): Promise<boolean>
+    getNotifications(): Promise<NotificationPrefs>
+    setNotifications(prefs: NotificationPrefs): Promise<NotificationPrefs>
   }
   activity: {
     list(): Promise<ActivityEvent[]>
@@ -122,4 +143,8 @@ export interface AwpApi {
   onEmbedHint(callback: (event: { sessionId: string; reason: string }) => void): () => void
   onArchiveChanged(callback: () => void): () => void
   onArchiveProgress(callback: (status: ArchiveStatus) => void): () => void
+  onSessionWaiting(
+    callback: (event: SessionWaitingEvent) => void
+  ): () => void
+  onNotification(callback: (event: NotificationEvent) => void): () => void
 }

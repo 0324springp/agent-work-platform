@@ -80,6 +80,18 @@ export function Inspector({ session, width }: { session: SessionRecord; width: n
           </>
         )}
         <Row label="开始时间" value={formatTime(session.startedAt ?? session.createdAt)} />
+        {session.status === 'waiting' && (
+          <Row
+            label="等待原因"
+            value={session.waitingReason ?? '等待你的确认'}
+          />
+        )}
+        {session.status === 'waiting' && session.waitingSince && (
+          <Row
+            label="已等待"
+            value={formatTime(session.waitingSince)}
+          />
+        )}
         <Row label="进程退出" value={formatTime(session.endedAt)} />
         <Row label="收尾完成" value={formatTime(session.settledAt)} />
         <Row label="运行时长" value={duration(session)} />

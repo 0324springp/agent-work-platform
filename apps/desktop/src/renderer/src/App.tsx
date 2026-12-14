@@ -223,6 +223,24 @@ export default function App() {
     return off
   }, [applySessionsChanged])
 
+  // 等待状态变化：只刷新受影响的会话，不做全量拉取
+  useEffect(() => {
+    const off = window.awp.onSessionWaiting((event) => {
+      void useApp.getState().refreshSessions()
+      void event
+    })
+    return off
+  }, [])
+
+  // 通知点击：跳到对应会话并聚焦窗口
+  useEffect(() => {
+    const off = window.awp.onNotification((event) => {
+      useApp.getState().openSession(event.sessionId)
+      useApp.getState().setView('workspace')
+    })
+    return off
+  }, [])
+
   useEffect(() => {
     if (!error) return undefined
     const timer = setTimeout(() => setError(null), 7000)

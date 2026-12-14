@@ -28,6 +28,7 @@ import { refreshChangesForSession } from '../changes/service'
 import { bridge } from '../bridge/client'
 import { recordSessionActivity } from '../activity'
 import { startFileActivity, stopFileActivity } from '../file-activity'
+import { waitingService } from '../waiting'
 import { changeAutoRefresh } from '../changes/auto-refresh'
 
 const log = createLogger('pty')
@@ -292,11 +293,13 @@ class PtyManager {
     log.info('启动会话', { sessionId: session.id, agent: agent.id, pid: proc.pid, cwd: session.cwd })
     recordSessionActivity(session, 'process', 'CLI 进程已启动', `pid ${proc.pid} · ${session.cwd}`)
     startFileActivity(session)
+    waitingService.attach(session.id)
     // 运行中持续刷新改动，长任务跑到一半也能看到改了什么
     changeAutoRefresh.attach(session.id)
 
     proc.onData((data) => {
       stream.write(data)
+      waitingService.push(session.id, data)
       this.broadcast(IPC.evtPtyData, { sessionId: session.id, data })
     })
 
@@ -326,6 +329,8 @@ class PtyManager {
       log.info('会话退出', { sessionId: session.id, exitCode, killed })
 
       // 关闭 Job Object，顺带清掉 Agent 退出后残留的孙进程
+      waitingService.detach(session.id)
+      waitingService.notifySessionFinished(session, !killed && exitCode === 0)
       changeAutoRefresh.detach(session.id)
 
       void bridge.killTree(proc.pid).catch(() => undefined)
@@ -351,6 +356,8 @@ class PtyManager {
 
   write(sessionId: string, data: string): void {
     this.running.get(sessionId)?.proc.write(data)
+    // 用户已经回应了，Agent 应该不会还停在授权确认上
+    waitingService.notifyUserInput(sessionId)
   }
 
   resize(sessionId: string, cols: number, rows: number): void {

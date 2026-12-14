@@ -1,9 +1,11 @@
 import { create } from 'zustand'
 import {
   DEFAULT_APPEARANCE,
+  DEFAULT_NOTIFICATION_PREFS,
   DEFAULT_TERMINAL_PREFS,
   type AgentRuntime,
   type AppearanceMode,
+  type NotificationPrefs,
   type SessionRecord,
   type SessionsChangedEvent,
   type TerminalPrefs,
@@ -24,6 +26,7 @@ interface AppState {
   appearance: AppearanceMode
   resolvedTheme: ResolvedTheme
   launchAtLogin: boolean
+  notificationPrefs: NotificationPrefs
   loaded: boolean
   error: string | null
 
@@ -51,6 +54,7 @@ interface AppState {
   setAppearance: (mode: AppearanceMode) => Promise<void>
   setResolvedTheme: (theme: ResolvedTheme) => void
   setLaunchAtLogin: (enabled: boolean) => Promise<void>
+  setNotificationPrefs: (patch: Partial<NotificationPrefs>) => Promise<void>
   setError: (message: string | null) => void
 }
 
@@ -71,21 +75,32 @@ export const useApp = create<AppState>((set, get) => ({
   appearance: DEFAULT_APPEARANCE,
   resolvedTheme: 'dark',
   launchAtLogin: false,
+  notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   loaded: false,
   error: null,
 
   init: async () => {
     try {
-      const [agents, workspaces, sessions, terminalPrefs, appearance, launchAtLogin] =
-        await Promise.all([
-          window.awp.agents.list(),
-          window.awp.workspaces.list(),
-          window.awp.sessions.list(),
-          window.awp.settings.getTerminal(),
-          window.awp.settings.getAppearance(),
-          window.awp.settings.getLaunchAtLogin()
-        ])
-      const running = sessions.find((s) => s.status === 'running')
+      const [
+        agents,
+        workspaces,
+        sessions,
+        terminalPrefs,
+        appearance,
+        launchAtLogin,
+        notificationPrefs
+      ] = await Promise.all([
+        window.awp.agents.list(),
+        window.awp.workspaces.list(),
+        window.awp.sessions.list(),
+        window.awp.settings.getTerminal(),
+        window.awp.settings.getAppearance(),
+        window.awp.settings.getLaunchAtLogin(),
+        window.awp.settings.getNotifications()
+      ])
+      const running = sessions.find(
+        (s) => s.status === 'running' || s.status === 'waiting'
+      )
       set({
         agents,
         workspaces,
@@ -94,6 +109,7 @@ export const useApp = create<AppState>((set, get) => ({
         appearance,
         resolvedTheme: applyTheme(appearance),
         launchAtLogin,
+        notificationPrefs,
         loaded: true,
         openIds: running ? [running.id] : [],
         activeId: running?.id ?? null
@@ -310,6 +326,17 @@ export const useApp = create<AppState>((set, get) => ({
       set({ launchAtLogin: saved })
     } catch (error) {
       set({ launchAtLogin: !enabled, error: String(error) })
+    }
+  },
+
+  setNotificationPrefs: async (patch) => {
+    const next = { ...get().notificationPrefs, ...patch }
+    set({ notificationPrefs: next })
+    try {
+      const saved = await window.awp.settings.setNotifications(next)
+      set({ notificationPrefs: saved })
+    } catch (error) {
+      set({ error: String(error) })
     }
   },
 

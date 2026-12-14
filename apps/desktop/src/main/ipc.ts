@@ -17,6 +17,7 @@ import {
   gitDiffSchema,
   gitRepoSchema,
   launchAtLoginSchema,
+  notificationPrefsSchema,
   ptyResizeSchema,
   ptyWriteSchema,
   sessionCreateSchema,
@@ -30,6 +31,7 @@ import {
   workspaceRemoveSchema,
   type AgentRuntime,
   type AppInfo,
+  type NotificationPrefs,
   type SessionRecord,
   type TerminalPrefs
 } from '@awp/core'
@@ -84,8 +86,10 @@ import { createLogger } from './logger'
 import {
   readAppearance,
   readLaunchAtLogin,
+  readNotificationPrefs,
   writeAppearance,
-  writeLaunchAtLogin
+  writeLaunchAtLogin,
+  writeNotificationPrefs
 } from './preferences'
 import { unlink } from 'node:fs/promises'
 import { writeFileSync } from 'node:fs'
@@ -503,6 +507,16 @@ export function registerIpc(): void {
 
   handle(IPC.settingsSetLaunchAtLogin, launchAtLoginSchema, (enabled) =>
     writeLaunchAtLogin(enabled)
+  )
+
+  handleVoid(IPC.settingsGetNotifications, (): NotificationPrefs =>
+    readNotificationPrefs()
+  )
+
+  handle(
+    IPC.settingsSetNotifications,
+    notificationPrefsSchema,
+    (prefs): NotificationPrefs => writeNotificationPrefs(prefs)
   )
 
   log.info('IPC 已注册')

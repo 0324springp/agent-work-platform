@@ -17,6 +17,7 @@ import { invalidateAgentCache } from './agents/detect'
 import { stopAllFileActivity, startFileActivity } from './file-activity'
 import { importWorkBuddyChanges } from './changes/workbuddy'
 import { notifyChangesChanged } from './changes/service'
+import { notificationService } from './notifications'
 
 const log = createLogger('main')
 
@@ -109,6 +110,8 @@ if (!gotLock) {
     registerIpc()
     applyNativeTheme()
     createWindow()
+    // 托盘：显示等待中的会话数；失败不影响主流程
+    notificationService.init()
     log.info('应用启动', { version: app.getVersion() })
     // 把持久化的开机自启偏好同步到系统登录项（含首次运行的默认值）
     syncLaunchAtLogin()
@@ -136,6 +139,7 @@ if (!gotLock) {
     bridge.shutdown()
     stopArchiveService()
     closeDb()
+    notificationService.dispose()
     if (process.platform !== 'darwin') app.quit()
   })
 
@@ -148,6 +152,7 @@ if (!gotLock) {
     bridge.shutdown()
     stopArchiveService()
     closeDb()
+    notificationService.dispose()
     log.info('应用退出')
   })
 }

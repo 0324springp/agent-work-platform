@@ -70,6 +70,7 @@ export function Sidebar({
   } = useApp()
   const [pickerFor, setPickerFor] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const waitingCount = sessions.filter((session) => session.status === 'waiting').length
 
   return (
     <aside
@@ -176,6 +177,14 @@ export function Sidebar({
                       >
                         <StatusDot status={session.status} />
                         <span className="min-w-0 flex-1 truncate">{session.title}</span>
+                        {session.status === 'waiting' && (
+                          <span
+                            title={session.waitingReason ?? '等待你的确认'}
+                            className="shrink-0 rounded bg-[var(--bg-warning)] px-1 py-0.5 text-[9.5px] text-amber-200"
+                          >
+                            {session.waitingReason ?? '等待确认'}
+                          </span>
+                        )}
                         <span className="shrink-0 text-[10px] text-slate-600">
                           {agent?.name ?? session.agentId}
                         </span>
@@ -223,6 +232,9 @@ export function Sidebar({
           <span>活动面板</span>
           <span className="text-[10px] text-slate-600">
             {sessions.filter((session) => session.status === 'running').length} 运行
+            {waitingCount > 0 && (
+              <span className="ml-1 text-amber-300">· {waitingCount} 等待</span>
+            )}
           </span>
         </button>
         <button

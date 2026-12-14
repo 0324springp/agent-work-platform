@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type ActivityEvent, type AwpApi, type SessionsChangedEvent } from '@awp/core'
+import {
+  IPC,
+  type ActivityEvent,
+  type AwpApi,
+  type NotificationEvent,
+  type SessionWaitingEvent,
+  type SessionsChangedEvent
+} from '@awp/core'
 
 const invoke = <T>(channel: string, payload?: unknown): Promise<T> => ipcRenderer.invoke(channel, payload)
 
@@ -68,7 +75,9 @@ const api: AwpApi = {
     getAppearance: () => invoke(IPC.settingsGetAppearance),
     setAppearance: (mode) => invoke(IPC.settingsSetAppearance, mode),
     getLaunchAtLogin: () => invoke(IPC.settingsGetLaunchAtLogin),
-    setLaunchAtLogin: (enabled) => invoke(IPC.settingsSetLaunchAtLogin, enabled)
+    setLaunchAtLogin: (enabled) => invoke(IPC.settingsSetLaunchAtLogin, enabled),
+    getNotifications: () => invoke(IPC.settingsGetNotifications),
+    setNotifications: (prefs) => invoke(IPC.settingsSetNotifications, prefs)
   },
   activity: {
     list: () => invoke(IPC.activityList),
@@ -101,7 +110,13 @@ const api: AwpApi = {
   onEmbedHint: (callback) =>
     subscribe<{ sessionId: string; reason: string }>(IPC.evtEmbedHint, callback),
   onArchiveChanged: (callback) => subscribe(IPC.evtArchiveChanged, () => callback()),
-  onArchiveProgress: (callback) => subscribe(IPC.evtArchiveProgress, callback)
+  onArchiveProgress: (callback) => subscribe(IPC.evtArchiveProgress, callback),
+  onSessionWaiting: (callback) =>
+    subscribe<SessionWaitingEvent>(IPC.evtSessionWaiting, (payload) =>
+      callback(payload)
+    ),
+  onNotification: (callback) =>
+    subscribe<NotificationEvent>(IPC.evtNotification, (payload) => callback(payload))
 }
 
 contextBridge.exposeInMainWorld('awp', api)

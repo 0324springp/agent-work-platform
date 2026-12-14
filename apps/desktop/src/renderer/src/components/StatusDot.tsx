@@ -25,7 +25,7 @@ export function StatusDot({ status, className }: { status: SessionStatus; classN
       className={cn(
         'inline-block size-1.5 shrink-0 rounded-full',
         COLORS[status],
-        status === 'running' && 'animate-pulse',
+        (status === 'running' || status === 'waiting') && 'animate-pulse',
         className
       )}
     />

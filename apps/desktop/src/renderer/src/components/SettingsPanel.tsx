@@ -66,6 +66,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const setAppearance = useApp((state) => state.setAppearance)
   const launchAtLogin = useApp((state) => state.launchAtLogin)
   const setLaunchAtLogin = useApp((state) => state.setLaunchAtLogin)
+  const notificationPrefs = useApp((state) => state.notificationPrefs)
+  const setNotificationPrefs = useApp((state) => state.setNotificationPrefs)
 
   return (
     <div
@@ -123,6 +125,71 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                 onChange={(checked) => void setLaunchAtLogin(checked)}
                 label="开机后自动启动"
               />
+            </div>
+          </Section>
+
+          <div className="flex items-center gap-2 pt-1">
+            <span className="text-[12px] font-medium text-slate-400">通知</span>
+            <span className="h-px flex-1 bg-[var(--border-default)]" />
+            <span className="text-[11px] text-slate-600">
+              Agent 需要你确认时会提醒
+            </span>
+          </div>
+
+          <Section title="总开关">
+            <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+              <div>
+                <div className="text-[12.5px] text-slate-300">启用系统通知</div>
+                <div className="text-[11px] text-slate-500">
+                  关闭后只在工作台内显示状态，托盘不再显示角标
+                </div>
+              </div>
+              <Switch
+                checked={notificationPrefs.enabled}
+                onChange={(checked) => void setNotificationPrefs({ enabled: checked })}
+                label="启用系统通知"
+              />
+            </div>
+          </Section>
+
+          <Section title="通知时机">
+            <div className="space-y-2">
+              {
+                [
+                  {
+                    key: 'onWaiting' as const,
+                    label: '等待确认',
+                    hint: 'Agent 卡在授权确认上时提醒（最常用）'
+                  },
+                  {
+                    key: 'onError' as const,
+                    label: '异常退出',
+                    hint: '进程以非零退出码结束时提醒'
+                  },
+                  {
+                    key: 'onFinished' as const,
+                    label: '正常完成',
+                    hint: '会话跑完时提醒（长任务较多时建议关闭）'
+                  }
+                ].map((item) => (
+                  <div
+                    key={item.key}
+                    className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5"
+                  >
+                    <div>
+                      <div className="text-[12.5px] text-slate-300">{item.label}</div>
+                      <div className="text-[11px] text-slate-500">{item.hint}</div>
+                    </div>
+                    <Switch
+                      checked={notificationPrefs[item.key]}
+                      onChange={(checked) =>
+                        void setNotificationPrefs({ [item.key]: checked })
+                      }
+                      label={item.label}
+                    />
+                  </div>
+                ))
+              }
             </div>
           </Section>
 

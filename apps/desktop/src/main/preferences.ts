@@ -1,5 +1,10 @@
 import { app, nativeTheme } from 'electron'
-import { DEFAULT_APPEARANCE, type AppearanceMode } from '@awp/core'
+import {
+  DEFAULT_APPEARANCE,
+  DEFAULT_NOTIFICATION_PREFS,
+  type AppearanceMode,
+  type NotificationPrefs
+} from '@awp/core'
 import { getSetting, setSetting } from './db/repositories'
 import { createLogger } from './logger'
 
@@ -7,6 +12,7 @@ const log = createLogger('prefs')
 
 const APPEARANCE_KEY = 'appearance.mode'
 const LAUNCH_AT_LOGIN_KEY = 'app.launchAtLogin'
+const NOTIFICATION_KEY = 'app.notifications'
 
 const APPEARANCE_VALUES: AppearanceMode[] = ['system', 'light', 'dark']
 
@@ -39,6 +45,41 @@ export function isDarkAppearance(mode: AppearanceMode = readAppearance()): boole
 /** 窗口首帧背景色，避免启动时先闪一层不匹配的底色 */
 export function windowBackgroundColor(): string {
   return isDarkAppearance() ? '#0b0e14' : '#f4f6f9'
+}
+
+/* ------------------------------- 通知 -------------------------------- */
+
+export function readNotificationPrefs(): NotificationPrefs {
+  const raw = getSetting(NOTIFICATION_KEY)
+  if (!raw) return DEFAULT_NOTIFICATION_PREFS
+  try {
+    const parsed = JSON.parse(raw) as Partial<NotificationPrefs>
+    return {
+      enabled:
+        typeof parsed.enabled === 'boolean'
+          ? parsed.enabled
+          : DEFAULT_NOTIFICATION_PREFS.enabled,
+      onWaiting:
+        typeof parsed.onWaiting === 'boolean'
+          ? parsed.onWaiting
+          : DEFAULT_NOTIFICATION_PREFS.onWaiting,
+      onFinished:
+        typeof parsed.onFinished === 'boolean'
+          ? parsed.onFinished
+          : DEFAULT_NOTIFICATION_PREFS.onFinished,
+      onError:
+        typeof parsed.onError === 'boolean'
+          ? parsed.onError
+          : DEFAULT_NOTIFICATION_PREFS.onError
+    }
+  } catch {
+    return DEFAULT_NOTIFICATION_PREFS
+  }
+}
+
+export function writeNotificationPrefs(prefs: NotificationPrefs): NotificationPrefs {
+  setSetting(NOTIFICATION_KEY, JSON.stringify(prefs))
+  return prefs
 }
 
 /* ------------------------------ 开机自启 ------------------------------ */
