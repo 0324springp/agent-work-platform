@@ -1,9 +1,13 @@
 import { create } from 'zustand'
 import {
   DEFAULT_APPEARANCE,
+  DEFAULT_GATE_SETTINGS,
   DEFAULT_NOTIFICATION_PREFS,
   DEFAULT_TERMINAL_PREFS,
+  decodeConfirmRequired,
   type AgentRuntime,
+  type ConfirmRequestPayload,
+  type GateSettings,
   type AppearanceMode,
   type NotificationPrefs,
   type SessionRecord,
@@ -32,6 +36,12 @@ interface AppState {
   notificationPrefs: NotificationPrefs
   /** 自动更新状态（主进程推送） */
   updateState: UpdateState | null
+  /** 能力闸门开关（当前生效值） */
+  gateSettings: GateSettings
+  /** 诊断包路径（导出后回显） */
+  diagnosticsPath: string | null
+  /** 待用户确认的破坏性操作 */
+  pendingConfirmation: ConfirmRequestPayload | null
   loaded: boolean
   error: string | null
 
@@ -66,6 +76,11 @@ interface AppState {
   setAutoUpdateEnabled: (enabled: boolean) => Promise<void>
   checkForUpdate: () => Promise<void>
   setError: (message: string | null) => void
+  refreshGateSettings: () => Promise<void>
+  setGateSettings: (patch: Partial<GateSettings>) => Promise<void>
+  exportDiagnostics: () => Promise<void>
+  revealDiagnostics: () => Promise<void>
+  settleConfirmation: (approved: boolean) => void
 }
 
 function lastActive(openIds: string[], removed: string, activeId: string | null): string | null {
@@ -76,6 +91,9 @@ function lastActive(openIds: string[], removed: string, activeId: string | null)
 
 /** 主进程推送的自动更新状态订阅（只订一次） */
 let unsubscribeUpdate: (() => void) | null = null
+
+/** 等待用户确认破坏性操作的回调（模块级，不进响应式状态） */
+let confirmResolver: ((approved: boolean) => void) | null = null
 
 export const useApp = create<AppState>((set, get) => ({
   agents: [],
@@ -91,6 +109,9 @@ export const useApp = create<AppState>((set, get) => ({
   launchAtLogin: false,
   notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   updateState: null,
+  gateSettings: { ...DEFAULT_GATE_SETTINGS },
+  diagnosticsPath: null,
+  pendingConfirmation: null,
   loaded: false,
   error: null,
 
@@ -119,6 +140,7 @@ export const useApp = create<AppState>((set, get) => ({
         window.awp.settings.getNotifications(),
         window.awp.settings.getAutoUpdate()
       ])
+      const gateSettings = await window.awp.security.getSettings()
       const running = sessions.find(
         (s) => s.status === 'running' || s.status === 'waiting'
       )
@@ -132,6 +154,7 @@ export const useApp = create<AppState>((set, get) => ({
         launchAtLogin,
         notificationPrefs,
         updateState,
+        gateSettings,
         loaded: true,
         openIds: running ? [running.id] : [],
         activeId: running?.id ?? null
@@ -233,7 +256,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   removeWorkspace: async (id) => {
-    await window.awp.workspaces.remove(id)
+    await runConfirmed(() => window.awp.workspaces.remove(id))
     const [workspaces, sessions] = await Promise.all([
       window.awp.workspaces.list(),
       window.awp.sessions.list()
@@ -283,7 +306,7 @@ export const useApp = create<AppState>((set, get) => ({
   setActive: (id) => set({ activeId: id }),
 
   stopSession: async (id) => {
-    await window.awp.sessions.stop(id)
+    await runConfirmed(() => window.awp.sessions.stop(id))
     await get().refreshSessions()
   },
 
@@ -299,7 +322,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   removeSession: async (id) => {
-    await window.awp.sessions.remove(id)
+    await runConfirmed(() => window.awp.sessions.remove(id))
     const sessions = get().sessions.filter((s) => s.id !== id)
     set((state) => ({
       sessions,
@@ -385,8 +408,76 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  setError: (message) => set({ error: message })
+  setError: (message) => set({ error: message }),
+
+  refreshGateSettings: async () => {
+    try {
+      set({ gateSettings: await window.awp.security.getSettings() })
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  setGateSettings: async (patch) => {
+    try {
+      const saved = await window.awp.security.setSettings(patch)
+      set({ gateSettings: saved })
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  exportDiagnostics: async () => {
+    try {
+      const bundle = await window.awp.security.exportDiagnostics()
+      set({ diagnosticsPath: bundle.path })
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  revealDiagnostics: async () => {
+    const path = get().diagnosticsPath
+    if (!path) return
+    try {
+      await window.awp.security.revealDiagnostics(path)
+    } catch (error) {
+      set({ error: String(error) })
+    }
+  },
+
+  settleConfirmation: (approved) => {
+    const resolve = confirmResolver
+    confirmResolver = null
+    set({ pendingConfirmation: null })
+    resolve?.(approved)
+  }
 }))
+
+/**
+ * 执行一次可能需要二次确认的调用。
+ *
+ * 主进程拒绝「未确认的破坏性调用」时，会在错误消息里带上挑战载荷；
+ * 这里弹出确认框，用户同意后带着令牌回调主进程，再重试一次。
+ * 没有挑战载荷的错误按普通错误抛出，行为与原来一致。
+ */
+export async function runConfirmed<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const request = decodeConfirmRequired(message)
+    if (!request) throw error
+    const approved = await new Promise<boolean>((resolve) => {
+      confirmResolver = resolve
+      useApp.setState({ pendingConfirmation: request })
+    })
+    if (!approved) throw new Error('操作已取消')
+    const ok = await window.awp.security.approve(request.challengeId, request.token)
+    if (!ok) throw new Error('确认已失效（超时或已被使用），请重试')
+    return await fn()
+  }
+}
 
 export function findAgent(agents: AgentRuntime[], id: string): AgentRuntime | undefined {
   return agents.find((agent) => agent.id === id)

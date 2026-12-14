@@ -71,6 +71,11 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const updateState = useApp((state) => state.updateState)
   const setAutoUpdateEnabled = useApp((state) => state.setAutoUpdateEnabled)
   const checkForUpdate = useApp((state) => state.checkForUpdate)
+  const gate = useApp((state) => state.gateSettings)
+  const setGate = useApp((state) => state.setGateSettings)
+  const diagnosticsPath = useApp((state) => state.diagnosticsPath)
+  const exportDiagnostics = useApp((state) => state.exportDiagnostics)
+  const revealDiagnostics = useApp((state) => state.revealDiagnostics)
   // 自动更新的实际状态由主进程判定（开发 / 预发布 / 未配置更新源都会禁用）
   const updateHint =
     updateState?.lastMessage ??
@@ -225,6 +230,96 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                   onChange={(checked) => void setAutoUpdateEnabled(checked)}
                   label="自动更新"
                 />
+              </div>
+            </div>
+          </Section>
+
+          <div className="flex items-center gap-2 pt-1">
+            <span className="text-[12px] font-medium text-slate-400">安全</span>
+            <span className="h-px flex-1 bg-[var(--border-default)]" />
+            <span className="text-[11px] text-slate-600">默认只记录不拦截</span>
+          </div>
+
+          <Section title="审计留痕" hint="每次能力判定都记进本地日志">
+            <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+              <div className="pr-3">
+                <div className="text-[12.5px] text-slate-300">记录能力判定日志</div>
+                <div className="text-[11px] text-slate-500">
+                  记录通道名、判定等级、原因码与涉及路径；只存在本机，不上传
+                </div>
+              </div>
+              <Switch
+                checked={gate.audit}
+                onChange={(checked) => void setGate({ audit: checked })}
+                label="记录能力判定日志"
+              />
+            </div>
+          </Section>
+
+          <Section title="能力闸门" hint={gate.enforce ? '拦截已开启' : '拦截已关闭'}>
+            <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+              <div className="pr-3">
+                <div className="text-[12.5px] text-slate-300">拦截越界调用</div>
+                <div className="text-[11px] text-slate-500">
+                  {gate.enforce
+                    ? '路径越界的调用会被主进程直接拒绝'
+                    : '当前关闭：越界调用只记录，不拒绝'}
+                </div>
+              </div>
+              <Switch
+                checked={gate.enforce}
+                onChange={(checked) => void setGate({ enforce: checked })}
+                label="拦截越界调用"
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+              <div className="pr-3">
+                <div className="text-[12.5px] text-slate-300">破坏性操作二次确认</div>
+                <div className="text-[11px] text-slate-500">
+                  {gate.requireConfirmation
+                    ? '破坏性操作会先弹确认框，主进程校验一次性令牌后才放行'
+                    : '当前关闭：破坏性操作直接执行'}
+                </div>
+              </div>
+              <Switch
+                checked={gate.requireConfirmation}
+                onChange={(checked) => void setGate({ requireConfirmation: checked })}
+                label="破坏性操作二次确认"
+              />
+            </div>
+          </Section>
+
+          <Section title="诊断包" hint="本地生成 zip，不自动上传">
+            <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+              <div className="min-w-0 pr-3">
+                <div className="text-[12.5px] text-slate-300">一键导出诊断包</div>
+                <div className="truncate text-[11px] text-slate-500">
+                  {diagnosticsPath ?? '含日志、版本信息与 Agent 体检结果，不含会话内容'}
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {diagnosticsPath && (
+                  <button
+                    type="button"
+                    onClick={() => void revealDiagnostics()}
+                    className={cn(
+                      'rounded-md border px-2.5 py-1 text-[11.5px] transition-colors',
+                      IDLE
+                    )}
+                  >
+                    打开目录
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void exportDiagnostics()}
+                  className={cn(
+                    'rounded-md border px-2.5 py-1 text-[11.5px] transition-colors',
+                    IDLE
+                  )}
+                >
+                  导出
+                </button>
               </div>
             </div>
           </Section>

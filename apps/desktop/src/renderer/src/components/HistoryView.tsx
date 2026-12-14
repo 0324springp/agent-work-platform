@@ -6,7 +6,7 @@ import type {
   TranscriptEvent
 } from '@awp/core'
 import { cn } from '@awp/ui'
-import { findAgent, useApp } from '../store'
+import { findAgent, runConfirmed, useApp } from '../store'
 import { STATUS_LABEL, StatusDot } from './StatusDot'
 
 function formatTime(ts: number | null): string {
@@ -282,7 +282,7 @@ export function HistoryView() {
       await window.awp.archive.unlinkSession(selected.id)
     } else {
       if (!window.confirm('从归档中删除「' + selected.title + '」？（不会删除原始会话文件）')) return
-      await window.awp.archive.remove(selected.id)
+      await runConfirmed(() => window.awp.archive.remove(selected.id))
     }
     setSelectedId(null)
     await refresh()

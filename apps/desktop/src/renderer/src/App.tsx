@@ -13,6 +13,7 @@ import { HistoryView } from './components/HistoryView'
 import { ActivityView } from './components/ActivityView'
 import { ReviewView } from './components/ReviewView'
 import { QuickDispatch } from './components/QuickDispatch'
+import { ConfirmDialog } from './components/ConfirmDialog'
 import { applyTheme, watchSystemTheme } from './theme'
 
 function EmptyState() {
@@ -292,6 +293,7 @@ export default function App() {
       {doctor && <AgentDoctor onClose={() => setDoctor(false)} />}
       {settings && <SettingsPanel onClose={() => setSettings(false)} />}
       {quickOpen && <QuickDispatch onClose={() => setQuickOpen(false)} />}
+      <ConfirmDialog />
 
       {error && (
         <div className="fixed bottom-4 left-1/2 z-50 max-w-[640px] -translate-x-1/2 rounded-lg border border-[var(--border-danger)] bg-[var(--bg-danger-soft)] px-4 py-2.5 text-[12px] text-rose-200 shadow-xl">

@@ -8,7 +8,7 @@ import type {
   GitStatus
 } from '@awp/core'
 import { cn } from '@awp/ui'
-import { findAgent, useApp } from '../store'
+import { findAgent, runConfirmed, useApp } from '../store'
 import { FileTree, type TreeFile } from './FileTree'
 
 const FILE_STATUS_LABEL: Record<ChangeFile['status'], string> = {
@@ -392,7 +392,9 @@ export function ReviewView() {
     setBusy(true)
     setError(null)
     try {
-      const result = await window.awp.git.commit(gitRepoId, gitMessage.trim())
+      const result = await runConfirmed(() =>
+        window.awp.git.commit(gitRepoId, gitMessage.trim())
+      )
       if (!result.ok) setError(result.summary)
       else setGitMessage('')
       await loadGit(gitRepoId)
@@ -409,7 +411,7 @@ export function ReviewView() {
     setBusy(true)
     setError(null)
     try {
-      await window.awp.git.revertFile(gitRepoId, gitPath)
+      await runConfirmed(() => window.awp.git.revertFile(gitRepoId, gitPath))
       await loadGit(gitRepoId)
     } catch (err) {
       setError(String(err))
@@ -727,7 +729,11 @@ export function ReviewView() {
                     <button
                       type="button"
                       disabled={busy || !revertible}
-                      onClick={() => void run(() => window.awp.changes.acceptFile(selectedFile.id))}
+                      onClick={() =>
+                        void run(() =>
+                          runConfirmed(() => window.awp.changes.acceptFile(selectedFile.id))
+                        )
+                      }
                       className="rounded bg-[var(--bg-success)] px-2 py-1 text-[11px] text-emerald-300 hover:bg-[var(--bg-success-hover)] disabled:opacity-40"
                     >
                       接受文件
@@ -735,7 +741,11 @@ export function ReviewView() {
                     <button
                       type="button"
                       disabled={busy || !revertible}
-                      onClick={() => void run(() => window.awp.changes.revertFile(selectedFile.id))}
+                      onClick={() =>
+                        void run(() =>
+                          runConfirmed(() => window.awp.changes.revertFile(selectedFile.id))
+                        )
+                      }
                       className="rounded bg-[var(--bg-danger)] px-2 py-1 text-[11px] text-rose-300 hover:bg-[var(--bg-danger-hover)] disabled:opacity-40"
                     >
                       回滚文件
@@ -750,8 +760,12 @@ export function ReviewView() {
                       onHunk={(index, action) =>
                         void run(() =>
                           action === 'accept'
-                            ? window.awp.changes.acceptHunk(selectedFile.id, index)
-                            : window.awp.changes.revertHunk(selectedFile.id, index)
+                            ? runConfirmed(() =>
+                                window.awp.changes.acceptHunk(selectedFile.id, index)
+                              )
+                            : runConfirmed(() =>
+                                window.awp.changes.revertHunk(selectedFile.id, index)
+                              )
                         )
                       }
                     />
