@@ -18,6 +18,9 @@ jobs:
   check:
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      # 固定时区：与本地开发机（Asia/Shanghai）一致，避免日期相关断言随 runner 默认时区漂移
+      TZ: Asia/Shanghai
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,11 +32,18 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # 与本地验证环境一致（Node 24）。根 package.json 的 engines 允许 >=22，
+          # 但测试依赖 Node 原生 TS 类型擦除与 node:sqlite，实际需要 >=22.18
+          node-version: 24
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # 真跑全量测试：node --import ./tests/register.mjs --test tests/*.test.ts
+      # 失败会直接让本 job 变红（后续 typecheck / build 不再执行）
+      - name: Test
+        run: pnpm test
 
       - name: Typecheck
         run: pnpm typecheck
