@@ -102,6 +102,15 @@
 
 ### P0 · 发布基础设施
 
+> **落地状态（2026-12-14）**：P0-1 / P0-2 / P0-3 / P0-5 / P0-7 的代码部分已完成。
+> CI 已跑测试并新增独立的 bridge 编译 job；`scripts/build-bridge.mjs` 去掉 `--offline`，默认走官方 crates.io + `--locked`，
+> 国内网络不可达时自动回退 rsproxy 镜像；新增 `.github/workflows/release.yml`（打 tag 触发，产出 NSIS + SHA256 + `latest.yml`）
+> 与重写的 `scripts/verify-release.mjs`（退出码 0/1/2/3/4/5 可判定，未签名不放过）；已接 electron-updater
+> （只在正式版通道启用、更新源集中在 `apps/desktop/update-feed.json`、设置页可关闭、失败可回退）；
+> README / PRIVACY / CONTRIBUTING / docs/PLAN.md 已按代码事实订正。
+> **仍未做**：P0-4 代码签名（证书申请与私钥保管由维护者本人处理，workflow 已留好 Secrets 注入点）；
+> P0-6 版本号仍是 `0.1.0`（对外可安装版定为 `0.2.0`，打 tag 前再改）。
+
 **目标**：把"能装"从主观感受变成可复现的事实——任何人 clone 仓库都能产出与 Release 一致的安装包，且安装包有签名、有更新通道。
 
 #### 任务清单

@@ -30,7 +30,7 @@
 | M5 | 并行编排 | ⬜ 待开始 |
 | M6 | 打磨扩展 | ⬜ 待开始 |
 
-当前数据库 `user_version = 8`。
+当前数据库 `user_version = 10`。
 
 ## 文档
 
@@ -47,7 +47,10 @@
 ## 快速开始
 
 从仓库的 Releases 页面下载 `AgentWorkPlatform Setup <version>.exe`（Windows 10 1809+ / x64）直接安装。
-安装包当前未做代码签名，首次运行请先核对 SHA-256，再按下面「安装提示」放行。
+每个 Release 同时附带三样东西：安装包、`AgentWorkPlatform Setup <version>.exe.sha256`（校验值）、
+`latest.yml`（自动更新清单）。安装包当前**未做代码签名**，首次运行请先核对 SHA-256，再按下面「安装提示」放行。
+
+正式版会检查更新（可在「设置 → 自动更新」关闭）；开发模式与预发布版本不参与自动更新。
 
 想自己编译，继续看「开发」。
 
@@ -55,14 +58,19 @@
 
 ```bash
 pnpm install
-pnpm dev           # 启动桌面应用（开发模式）
-pnpm build         # 构建桌面端
-pnpm build:bridge  # 构建 Rust 原生助手（M3）
-pnpm typecheck     # 类型检查
-pnpm dist          # 构建 bridge + 桌面端 + NSIS 安装包（输出到 release/）
+pnpm dev             # 启动桌面应用（开发模式）
+pnpm build           # 构建桌面端
+pnpm build:bridge    # 构建 Rust 原生助手（M3）
+pnpm typecheck       # 类型检查
+pnpm test            # 自动化测试
+pnpm dist            # 构建 bridge + 桌面端 + NSIS 安装包（输出到 release/）
+pnpm release:checksum  # 生成发布产物的 SHA-256 校验文件
+pnpm verify:release    # 只读自检发布产物（校验和 / latest.yml / 架构 / 签名）
 ```
 
-安装包构建走 electron-builder。国内网络可选用镜像（海外环境跳过）：
+安装包构建走 electron-builder（配置见 `apps/desktop/electron-builder.config.mjs`）。
+自动更新源只有一个配置点：`apps/desktop/update-feed.json` 的 `url`，留空则本次产物不含 `latest.yml`。
+国内网络可选用镜像（海外环境跳过）：
 
 ```powershell
 $env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
@@ -70,15 +78,18 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
 pnpm dist
 ```
 
-产物：`release/AgentWorkPlatform Setup <version>.exe`（应用图标见 `apps/desktop/build/`）。
+产物：`release/AgentWorkPlatform Setup <version>.exe`（应用图标见 `apps/desktop/build/`），
+以及 `pnpm release:checksum` 生成的 `.sha256` 与 `SHA256SUMS` 校验文件。
 
-### 安装提示（0.1.0 未签名）
+### 安装提示（公开版本未签名）
 
-本项目在 GitHub 公开发布，Windows 安装包目前未做代码签名（签名方案评估中）。双击时 Windows 会提示「未知发布者」，SmartScreen
+公开安装包目前**没有代码签名**（证书由维护者本人走 SignPath / Certum 路线申请，流程见
+[贡献指南 · 发版流程](CONTRIBUTING.md#发版流程)）。双击时 Windows 会提示「未知发布者」，SmartScreen
 也可能弹「Windows 已保护你的电脑」。点「更多信息 → 仍要运行」即可继续，这是未签名的正常提示，
 不是文件损坏；若机器开了 Smart App Control 或企业策略，可能直接被拦且没有绕过按钮。
 
-**请先核对 SHA-256 再运行**：每个 Release 都会附带校验值，下载后对照即可。Windows 自带命令：
+**请先核对 SHA-256 再运行**：每个 Release 都会附带 `AgentWorkPlatform Setup <version>.exe.sha256`，
+下载后对照即可。Windows 自带命令：
 
 ```powershell
 Get-FileHash '.\AgentWorkPlatform Setup 0.1.0.exe' -Algorithm SHA256
@@ -106,8 +117,12 @@ scripts             构建 / 产物自检 / 签名脚本
 
 ## 隐私
 
-工作台本身不发起网络请求、不带遥测、不需要登录。会话记录、滚动缓冲区、日志和数据库都只写在本机的
+工作台没有服务端、没有账号、不带遥测。会话记录、滚动缓冲区、日志和数据库都只写在本机的
 `%APPDATA%/AgentWorkPlatform/data`。归档时会读取各 Agent 在本机留下的会话文件，但不会把它们发送出去。
+
+唯一的对外请求是**自动更新检查**：正式版启动后会向更新源拉一次 `latest.yml`（默认指向本仓库的
+GitHub Releases），只发普通 HTTPS GET，不带本机标识、会话内容或任何统计；检查失败不影响使用。
+开发模式与预发布版本不检查更新，也可以在「设置 → 自动更新」里彻底关掉。
 完整说明见 [隐私说明](PRIVACY.md)。
 
 ## 贡献

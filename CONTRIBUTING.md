@@ -24,9 +24,10 @@ $env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
 $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/"
 ```
 
-> `native/agent-bridge/.cargo/config.toml` 把 crates.io 指向了 `rsproxy.cn` 镜像，同样是为国内网络准备的；
-> 海外环境拉不到 crate 时，可临时移除 `replace-with` 段改回官方源。另外 `pnpm build:bridge` 用的是
-> `cargo build --offline`，依赖本机已缓存的 crate。
+> `pnpm build:bridge` 默认走**官方 crates.io**（`cargo build --release --locked`），所以干净的 CI runner 也能复现。
+> 国内网络拉不动 crate 时，脚本会识别「网络不可达」并自动改用 rsproxy 镜像重试一次；也可以显式指定：
+> `$env:AWP_CARGO_MIRROR='rsproxy' pnpm build:bridge`（`$env:AWP_CARGO_MIRROR='crates.io'` 可强制只用官方源）。
+> 之前这里写的是 `--offline`，它要求本机 `~/.cargo/registry` 里已经有全部 crate，干净 runner 上必然失败。
 
 ## 常用命令
 
@@ -38,13 +39,95 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
 | `pnpm build` | 构建桌面端（不编译 Rust bridge） |
 | `pnpm build:bridge` | 编译 `native/agent-bridge` |
 | `pnpm dist` | bridge + 桌面端 + NSIS 安装包，输出到 `release/` |
-| `pnpm verify:release` | 只读自检打包产物，打印 SHA-256 与签名状态 |
+| `pnpm release:checksum` | 给发布产物生成 `.sha256` 与 `SHA256SUMS` 校验文件 |
+| `pnpm verify:release` | 只读自检发布产物（存在性 / 校验和 / latest.yml / 架构 / 签名） |
 | `pnpm sign:release` | 给安装包做 Authenticode 签名（未配置证书时脚本会打印接法） |
 
-> **CI 说明**：`build-bridge.mjs` 目前用 `cargo build --offline`，依赖本机已缓存的 crate，
-> 干净的 CI runner 上无法直接编译。因此 CI 只跑 `install` / `typecheck` / `build`，
-> 暂不包含 bridge 与安装包构建。要做可验证构建（例如申请 SignPath 免费签名）时，
-> 得先把 `--offline` 和 `.cargo/config.toml` 的镜像配置改成可在 CI 复现的形式。
+> **CI 说明**：`.github/workflows/ci.yml` 分两个 job——`check` 跑 install / test / typecheck / build；
+> `bridge` 在干净的 windows runner 上真正编译 Rust bridge（官方 crates.io 源 + `~/.cargo/registry` 缓存）。
+> 打包与发版在 `.github/workflows/release.yml`（打 tag 触发），流程见下面「发版流程」。
+
+## 发版流程
+
+面向没参与过发布的人：从改版本号到 GitHub 上出现安装包，全流程如下。
+
+### 一次发布要准备什么
+
+| 项目 | 在哪 | 说明 |
+|---|---|---|
+| 版本号 | 根 `package.json` 与 `apps/desktop/package.json` | 两处 `version` 要一起改、保持一致；tag  `v` + 这个版本号 |
+| 自动更新源 | `apps/desktop/update-feed.json` 的 `url` | 填发布资产所在地址的根目录，例：`https://github.com/<owner>/<repo>/releases/latest/download`（本仓库对应 `https://github.com/0324springp/agent-work-platform/releases/latest/download`）。留空则本次产物没有 `latest.yml`，release workflow 会直接报错拦住 |
+| 签名证书 | 仓库 Secrets：`AWP_SIGN_PFX_BASE64`（base64 后的 `.pfx`）+ `AWP_SIGN_PFX_PASSWORD` | 没有就不配，产物会以「未签名」发布（见下） |
+| 签名策略 | 仓库变量：`AWP_SIGNATURE_POLICY` | `required`（默认，未签名即失败不发版）/ `optional`（允许发未签名版本，Release 说明里会标注） |
+
+### 步骤
+
+1. **本地先跑通一遍**
+
+   ```bash
+   pnpm install
+   pnpm test             # 必须全绿
+   pnpm typecheck
+   pnpm dist             # bridge + 桌面端 + NSIS 安装包，产物在 release/
+   pnpm release:checksum # 生成 .sha256 与 SHA256SUMS
+   pnpm verify:release   # 自检；未签名时退出码 5（见下面的退出码表）
+   ```
+
+2. **提交并打 tag**
+
+   ```bash
+   git add -A
+   git commit -m "release: v0.2.0"
+   git tag v0.2.0
+   git push origin main
+   git push origin v0.2.0    # tag 一推，Release workflow 就开始跑
+   ```
+
+   > tag 必须与两个 `package.json` 的 `version` 一致，否则 workflow 的「检查发布配置」这一步会失败并说明差在哪。
+
+3. **等 workflow 跑完**（`.github/workflows/release.yml`）
+
+   步骤顺序固定：checkout → install → test → typecheck → 装 Rust → 缓存 cargo → 编译 bridge →
+   构建桌面端 → 打 NSIS 包 → 检查发布配置 → （有证书则）签名并记录签名状态 → 生成校验文件 →
+   **产物自检** → 上传工作流产物 → 创建 GitHub Release。
+
+4. **产物在哪**
+
+   - GitHub 仓库的 Releases 页面：`AgentWorkPlatform Setup <version>.exe`、同名 `.sha256`、`SHA256SUMS`、`latest.yml`
+   - workflow 运行页的 Artifacts 里也有一份（`windows-installer-<run number>`），失败时同样会留一份便于排查
+
+### 为什么现在的安装包没签名
+
+公开签名证书要用维护者本人的主体去申请（SignPath Foundation 免费计划、Certum Open Source，或自购 OV / EV），
+审批与私钥保管都在维护者手上，仓库里不放任何证书材料。证书到位之前，
+`pnpm verify:release` 会把「未签名」判为**未满足项并以退出码 5 结束**——它不会假装通过。
+
+要发一个明知道自己没签名的版本：把仓库变量 `AWP_SIGNATURE_POLICY` 设为 `optional`，
+workflow 会在 Release 说明与运行摘要里明确写出「未签名」，用户安装时仍会看到「未知发布者」。
+
+### 拿到证书之后要做什么
+
+1. 申请到 `.pfx`（SignPath / Certum / 自购都行），在 **Settings → Secrets and variables → Actions → Secrets** 里加两个 Secret：
+   - `AWP_SIGN_PFX_BASE64`：`.pfx` 文件的 base64（Windows：`[Convert]::ToBase64String([IO.File]::ReadAllBytes('awp.pfx'))`）
+   - `AWP_SIGN_PFX_PASSWORD`：`.pfx` 口令
+2. 仓库变量 `AWP_SIGNATURE_POLICY` 保持 `required`。
+3. **重新发一个版本**（打新 tag）：workflow 会自动还原证书、签名、验签，并把签名状态写进 Release 说明。
+   已经在 Releases 上的旧版本不会被补签名——签名必须发生在打包那一刻。
+4. 本地复核：`pnpm sign:release -- --verify`（应输出 `Valid`）。
+5. 装上签名版之前，用户看到的仍是旧版本的「未知发布者」提示；升级是渐进的，不会突然改掉。
+
+### 自检退出码（`pnpm verify:release`）
+
+| 退出码 | 含义 | 常见原因 |
+|---|---|---|
+| 0 | 全部通过 | — |
+| 1 | 用法错误 | 参数写错 |
+| 2 | 产物缺失 | 没跑 `pnpm dist`，或 `--release-dir` 指错了 |
+| 3 | 校验和不符 | 产物被改动过，或 `.sha256` 与文件对不上 |
+| 4 | 元数据不一致 | `latest.yml` 的版本 / 路径与 tag 或安装包文件名对不上 |
+| 5 | 签名未满足 | 未签名或签名无效（配 `AWP_SIGNATURE_POLICY=optional` 可放行，但仍会打印未满足项） |
+
+这几条判定有回归测试兜着：`tests/verify-release.test.ts` 会在 `pnpm test` 里实际跑一遍产物齐全 / 缺失 / 校验和不符 / 版本不一致 / 未签名五种情况。
 
 ## 动手前先读
 
