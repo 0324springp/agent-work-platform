@@ -53,6 +53,12 @@ jobs:
       - name: Build desktop
         run: pnpm build
 
+      # 打包配置的轻量校验：配置能解析 + 关键字段合法 + 产物清单算得出来。
+      # 不跑完整 NSIS 打包（那要下载 Electron 运行时，在 runner 上要多花好几分钟），
+      # 但配置写错必须在这里暴露，而不是等打 tag 跑 release.yml 才炸。
+      - name: 校验打包配置
+        run: pnpm verify:packaging
+
   bridge:
     name: Rust bridge
     runs-on: windows-latest
