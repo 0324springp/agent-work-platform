@@ -167,6 +167,12 @@ jobs:
           AWP_SIGNATURE_POLICY: ${{ vars.AWP_SIGNATURE_POLICY || 'required' }}
         run: pnpm verify:release
 
+      # 发版链的第二道门禁：上传前就核对「上传后的真实资产名」与
+      # latest.yml 里的 path / files[].url 逐字一致，不一致就退出非零、拦住发布。
+      # 规则与依据见 scripts/lib/github-asset-name.mjs。
+      - name: 核对发布资产名（上传前）
+        run: pnpm verify:assets
+
       - name: 上传工作流产物
         # 失败时也上传一份，方便排查（发布门禁仍由上面的产物自检把关）
         if: always()
@@ -176,11 +182,14 @@ jobs:
           if-no-files-found: warn
           path: |
             release/*.exe
+            release/*.blockmap
             release/*.exe.sha256
             release/SHA256SUMS
             release/latest.yml
 
-      - name: 创建 GitHub Release
+      # 先建成草稿：资产名核对没过就不发布（草稿对公众不可见），
+      # 核对通过后再用 gh release edit --draft=false 转成正式 Release。
+      - name: 创建 GitHub Release（草稿）
         if: ${{ github.event_name == 'push' || inputs.publish == true }}
         shell: pwsh
         env:
@@ -193,32 +202,59 @@ jobs:
           $tag = if ($env:GITHUB_REF_NAME -like 'v*') { $env:GITHUB_REF_NAME } else { "v$pkg" }
           $signed = if ($env:AWP_SIGNED -eq 'true') { '已签名' } else { '未签名（用户安装时 Windows 会提示「未知发布者」）' }
           $policy = if ($env:AWP_SIGNATURE_POLICY -eq 'optional') { 'optional（允许发未签名版本）' } else { 'required（未签名即失败）' }
+          # 资产清单只有一处来源：scripts/verify-release-assets.mjs（与门禁同源）
+          $info = (node scripts/verify-release-assets.mjs --json | ConvertFrom-Json)
+          $installer = $info.installerName
           $notes = @(
             "AgentWorkPlatform $pkg（Windows x64）",
             '',
-            "- 安装包：``AgentWorkPlatform Setup $pkg.exe``",
-            "- 校验文件：``AgentWorkPlatform Setup $pkg.exe.sha256`` / ``SHA256SUMS``",
+            "- 安装包：``$installer``",
+            "- 差分更新：``$installer.blockmap``",
+            "- 校验文件：``$installer.sha256`` / ``SHA256SUMS``",
             "- 自动更新清单：``latest.yml``",
             "- 代码签名：$signed",
             "- 签名门禁策略：$policy",
             '',
             '核对 SHA-256：',
             '```powershell',
-            "Get-FileHash '.\\AgentWorkPlatform Setup $pkg.exe' -Algorithm SHA256",
+            "Get-FileHash '.\\$installer' -Algorithm SHA256",
             '```'
             ''
           ) -join "`n"
           $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           $notes | Out-File -FilePath $notesFile -Encoding utf8
           # PowerShell 不会把 glob 展开给原生命令，这里显式列出资产
-          $assets = @(
-            "release\AgentWorkPlatform Setup $pkg.exe",
-            "release\AgentWorkPlatform Setup $pkg.exe.sha256",
-            'release\SHA256SUMS',
-            'release\latest.yml'
-          ) | Where-Object { Test-Path $_ }
+          $assets = @($info.assets | ForEach-Object { $_.path }) | Where-Object { Test-Path $_ }
           if ($assets.Count -eq 0) { throw '没有可发布的资产' }
-          gh release create $tag --verify-tag --title "AgentWorkPlatform $pkg" --notes-file $notesFile $assets
+          gh release create $tag --draft --verify-tag --title "AgentWorkPlatform $pkg" --notes-file $notesFile $assets
+
+      # 第三道门禁：上传完成后，用 gh 读回该 tag 的**真实**资产名，
+      # 与 latest.yml 里的 path / files[].url 逐字比对；不一致就退出非零，Release 停在草稿态。
+      - name: 核对线上资产名
+        if: ${{ github.event_name == 'push' || inputs.publish == true }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = if ($env:GITHUB_REF_NAME -like 'v*') { $env:GITHUB_REF_NAME } else { "v$pkg" }
+          node scripts/verify-release-assets.mjs --release-dir release --online --tag $tag
+          if ($LASTEXITCODE -ne 0) {
+            throw '线上资产名与 latest.yml 不一致：Release 保持草稿状态，没有发布。请改产物名（artifactName）后重新发版。'
+          }
+
+      - name: 发布 Release（草稿转正式）
+        if: ${{ github.event_name == 'push' || inputs.publish == true }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = if ($env:GITHUB_REF_NAME -like 'v*') { $env:GITHUB_REF_NAME } else { "v$pkg" }
+          gh release edit $tag --draft=false
+          "已发布 Release $tag（资产名已核对一致）" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
       - name: 发布摘要
         if: always()

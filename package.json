@@ -18,6 +18,7 @@
     "test:baselines": "node --import ./tests/register.mjs scripts/update-parser-baselines.mjs",
     "verify:release": "node scripts/verify-release.mjs",
     "verify:packaging": "node scripts/verify-packaging.mjs",
+    "verify:assets": "node scripts/verify-release-assets.mjs",
     "release:checksum": "node scripts/write-checksums.mjs",
     "sign:release": "node scripts/sign-release.mjs",
     "build:bridge": "node scripts/build-bridge.mjs",
