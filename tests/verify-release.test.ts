@@ -24,6 +24,18 @@ const product = 'AgentWorkPlatform'
 const installerName = `${product} Setup ${version}.exe`
 const MIN_INSTALLER_BYTES = 50 * 1024 * 1024
 
+/**
+ * 宿主签名校验器的两种坏法：
+ *   1. 调用失败但工具在（CI runner 上的形态：powershell 调 Get-AuthenticodeSignature 非零退出）
+ *      —— 用 node 本体冒充：它拿到 -NoProfile 这类参数必然非零退出
+ *   2. 工具压根不存在
+ * 两种情况下脚本都必须把未签名产物认成「未签名」，而不是「问不到状态」。
+ *
+ * 用例默认用 PROBE_MISSING：判定只走 PE 内嵌签名表，与宿主有没有 PowerShell 无关。
+ */
+const PROBE_CALL_FAILS = process.execPath
+const PROBE_MISSING = 'awp-no-such-signature-probe'
+
 function writeFileWithSize(file: string, size: number): void {
   mkdirSync(dirname(file), { recursive: true })
   const fd = openSync(file, 'w')
@@ -132,14 +144,53 @@ interface RunResult {
   stderr: string
 }
 
-function runVerify(releaseDir: string, env: Record<string, string> = {}): RunResult {
+/**
+ * 签名相关的环境变量：子进程一律由用例自己决定，不继承宿主。
+ *
+ * 背景：release workflow 曾把 AWP_SIGNATURE_POLICY 放在 workflow 级 env，
+ * runner 上每一步（包括 pnpm test）都带着它。子进程若继承宿主环境，
+ * 「required 下未签名应判失败（退出码 5）」会被宿主上的 optional 覆盖成 0，
+ * 0.2.0 的发版就是断在 Test 步骤上的。
+ */
+const SIGNATURE_ENV_KEYS = new Set([
+  'awp_signature_policy',
+  'awp_require_signature',
+  'awp_allow_unsigned',
+  'awp_signature_probe'
+])
+
+interface VerifyOptions {
+  /** AWP_SIGNATURE_POLICY 的取值：required 未签名即失败 / optional 放行但记未满足项 */
+  policy: 'required' | 'optional'
+  /** AWP_ALLOW_UNSIGNED=1：旧开关，等价于 optional（放行未签名，退出码 0） */
+  allowUnsigned?: boolean
+  /** AWP_SIGNATURE_PROBE：宿主签名校验命令；不给则用脚本默认（powershell / pwsh） */
+  probe?: string
+}
+
+/** 先清掉继承来的签名变量，再写入用例显式声明的值，保证子进程环境完全可预期 */
+function buildVerifyEnv(options: VerifyOptions): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue
+    // Windows 上环境变量名大小写不敏感，比对时统一小写
+    if (SIGNATURE_ENV_KEYS.has(key.toLowerCase())) continue
+    env[key] = value
+  }
+  env.AWP_SIGNATURE_POLICY = options.policy
+  if (options.allowUnsigned) env.AWP_ALLOW_UNSIGNED = '1'
+  if (options.probe) env.AWP_SIGNATURE_PROBE = options.probe
+  return env
+}
+
+function runVerify(releaseDir: string, options: VerifyOptions): RunResult {
   const result = spawnSync(
     process.execPath,
     [script, '--release-dir', releaseDir, '--version', version, '--tag', `v${version}`],
     {
       cwd: root,
       encoding: 'utf8',
-      env: { ...process.env, ...env }
+      env: buildVerifyEnv(options)
     }
   )
   return { status: result.status ?? -1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
@@ -148,7 +199,12 @@ function runVerify(releaseDir: string, env: Record<string, string> = {}): RunRes
 test('产物齐全且明确允许未签名时退出码为 0', () => {
   const fixture = createFixture()
   try {
-    const result = runVerify(fixture.dir, { AWP_ALLOW_UNSIGNED: '1' })
+    // required + AWP_ALLOW_UNSIGNED=1：旧开关等价于 optional，放行但仍记未满足项
+    const result = runVerify(fixture.dir, {
+      policy: 'required',
+      allowUnsigned: true,
+      probe: PROBE_MISSING
+    })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     assert.match(result.stdout, /未签名/)
     assert.match(result.stdout, /未满足项 1 项/)
@@ -161,7 +217,7 @@ test('缺少安装包时退出码为 2（产物缺失）', () => {
   const fixture = createFixture()
   try {
     rmSync(fixture.installer)
-    const result = runVerify(fixture.dir)
+    const result = runVerify(fixture.dir, { policy: 'required', probe: PROBE_MISSING })
     assert.equal(result.status, 2, result.stdout + result.stderr)
     assert.match(result.stdout, /文件缺失/)
   } finally {
@@ -173,7 +229,7 @@ test('SHA-256 与校验文件不一致时退出码为 3', () => {
   const fixture = createFixture()
   try {
     writeFileSync(fixture.checksumFile, `${'0'.repeat(64)}  ${installerName}\n`, 'utf8')
-    const result = runVerify(fixture.dir)
+    const result = runVerify(fixture.dir, { policy: 'required', probe: PROBE_MISSING })
     assert.equal(result.status, 3, result.stdout + result.stderr)
     assert.match(result.stdout, /不一致/)
   } finally {
@@ -186,7 +242,7 @@ test('latest.yml 版本与 tag 不一致时退出码为 4（元数据不一致�
   try {
     const yml = readFileSync(fixture.latestYml, 'utf8').replace(`version: ${version}`, 'version: 9.9.9')
     writeFileSync(fixture.latestYml, yml, 'utf8')
-    const result = runVerify(fixture.dir)
+    const result = runVerify(fixture.dir, { policy: 'required', probe: PROBE_MISSING })
     assert.equal(result.status, 4, result.stdout + result.stderr)
     assert.match(result.stdout, /latest\.yml 版本/)
   } finally {
@@ -197,7 +253,7 @@ test('latest.yml 版本与 tag 不一致时退出码为 4（元数据不一致�
 test('未签名且未放行时退出码为 5（签名未满足）', () => {
   const fixture = createFixture()
   try {
-    const result = runVerify(fixture.dir)
+    const result = runVerify(fixture.dir, { policy: 'required', probe: PROBE_MISSING })
     assert.equal(result.status, 5, result.stdout + result.stderr)
     assert.match(result.stdout, /未签名/)
     assert.match(result.stderr, /签名未满足/)
@@ -206,22 +262,13 @@ test('未签名且未放行时退出码为 5（签名未满足）', () => {
   }
 })
 
-/**
- * 宿主签名校验器的两种坏法：
- *   1. 调用失败但工具在（CI runner 上的形态：powershell 调 Get-AuthenticodeSignature 非零退出）
- *      —— 用 node 本体冒充：它拿到 -NoProfile 这类参数必然非零退出
- *   2. 工具压根不存在
- * 两种情况下脚本都必须把未签名产物认成「未签名」，而不是「问不到状态」。
- */
-const PROBE_CALL_FAILS = process.execPath
-const PROBE_MISSING = 'awp-no-such-signature-probe'
-
 test('宿主签名校验器调用失败时，未签名产物仍被判定为未签名（放行后退出码为 0）', () => {
   const fixture = createFixture()
   try {
     const result = runVerify(fixture.dir, {
-      AWP_ALLOW_UNSIGNED: '1',
-      AWP_SIGNATURE_PROBE: PROBE_CALL_FAILS
+      policy: 'required',
+      allowUnsigned: true,
+      probe: PROBE_CALL_FAILS
     })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     assert.match(result.stdout, /未签名/)
@@ -234,7 +281,7 @@ test('宿主签名校验器调用失败时，未签名产物仍被判定为未�
 test('宿主签名校验器调用失败时，未签名产物仍按 required 判失败（退出码 5）', () => {
   const fixture = createFixture()
   try {
-    const result = runVerify(fixture.dir, { AWP_SIGNATURE_PROBE: PROBE_CALL_FAILS })
+    const result = runVerify(fixture.dir, { policy: 'required', probe: PROBE_CALL_FAILS })
     assert.equal(result.status, 5, result.stdout + result.stderr)
     assert.match(result.stdout, /未签名/)
     assert.match(result.stderr, /签名未满足/)
@@ -247,8 +294,9 @@ test('宿主签名校验器不存在时，未签名产物仍被判定为未签�
   const fixture = createFixture()
   try {
     const result = runVerify(fixture.dir, {
-      AWP_ALLOW_UNSIGNED: '1',
-      AWP_SIGNATURE_PROBE: PROBE_MISSING
+      policy: 'required',
+      allowUnsigned: true,
+      probe: PROBE_MISSING
     })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     assert.match(result.stdout, /未签名/)
@@ -262,13 +310,79 @@ test('产物含内嵌签名但校验器不可用时，不能当成未签名放�
   const fixture = createFixture({ embeddedSignature: true })
   try {
     const result = runVerify(fixture.dir, {
-      AWP_ALLOW_UNSIGNED: '1',
-      AWP_SIGNATURE_PROBE: PROBE_CALL_FAILS
+      policy: 'required',
+      allowUnsigned: true,
+      probe: PROBE_CALL_FAILS
     })
     assert.equal(result.status, 5, result.stdout + result.stderr)
     assert.doesNotMatch(result.stdout, /未签名/)
     assert.match(result.stdout, /签名/)
   } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+/**
+ * AWP_SIGNATURE_POLICY=optional：未签名产物放行（退出码 0），但仍记为未满足项。
+ * 这条与「AWP_ALLOW_UNSIGNED=1」是两条独立的放行路径，都要覆盖。
+ */
+test('签名策略为 optional 时未签名产物放行（退出码 0，仍记未满足项）', () => {
+  const fixture = createFixture()
+  try {
+    const result = runVerify(fixture.dir, { policy: 'optional', probe: PROBE_MISSING })
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, /未签名/)
+    assert.match(result.stdout, /未满足项 1 项/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+/**
+ * 不指定 AWP_SIGNATURE_PROBE 时走脚本默认探测（powershell / pwsh）：
+ * 宿主校验器可用或不可用，都不改变「这份产物没有签名」这个事实，
+ * required 语义下必须判失败（退出码 5）。
+ */
+test('使用默认宿主校验器时，required 下未签名产物仍判失败（退出码 5）', () => {
+  const fixture = createFixture()
+  try {
+    const result = runVerify(fixture.dir, { policy: 'required' })
+    assert.equal(result.status, 5, result.stdout + result.stderr)
+    assert.match(result.stdout, /签名/)
+    assert.match(result.stderr, /签名未满足/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+/**
+ * 回归用例：0.2.0 发版断在 Test 步骤的根因就是宿主环境泄漏。
+ * release workflow 把 AWP_SIGNATURE_POLICY 放在 workflow 级 env，runner 上的
+ * pnpm test 带着 optional；子进程必须与宿主隔离，否则「required 下未签名
+ * 应判失败」的用例会拿到 0。这里把三种签名变量都污染一遍来守住这条线。
+ */
+test('宿主环境里的签名变量不会渗进子进程（required 语义仍为退出码 5）', () => {
+  const fixture = createFixture()
+  const snapshot = {
+    policy: process.env.AWP_SIGNATURE_POLICY,
+    allow: process.env.AWP_ALLOW_UNSIGNED,
+    require: process.env.AWP_REQUIRE_SIGNATURE
+  }
+  try {
+    process.env.AWP_SIGNATURE_POLICY = 'optional'
+    process.env.AWP_ALLOW_UNSIGNED = '1'
+    process.env.AWP_REQUIRE_SIGNATURE = '0'
+    const result = runVerify(fixture.dir, { policy: 'required', probe: PROBE_MISSING })
+    assert.equal(result.status, 5, result.stdout + result.stderr)
+    assert.match(result.stdout, /未签名/)
+    assert.match(result.stderr, /签名未满足/)
+  } finally {
+    if (snapshot.policy === undefined) delete process.env.AWP_SIGNATURE_POLICY
+    else process.env.AWP_SIGNATURE_POLICY = snapshot.policy
+    if (snapshot.allow === undefined) delete process.env.AWP_ALLOW_UNSIGNED
+    else process.env.AWP_ALLOW_UNSIGNED = snapshot.allow
+    if (snapshot.require === undefined) delete process.env.AWP_REQUIRE_SIGNATURE
+    else process.env.AWP_REQUIRE_SIGNATURE = snapshot.require
     rmSync(fixture.dir, { recursive: true, force: true })
   }
 })
