@@ -41,6 +41,7 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
 | `pnpm dist` | bridge + 桌面端 + NSIS 安装包，输出到 `release/` |
 | `pnpm release:checksum` | 给发布产物生成 `.sha256` 与 `SHA256SUMS` 校验文件 |
 | `pnpm verify:release` | 只读自检发布产物（存在性 / 校验和 / latest.yml / 架构 / 签名） |
+| `pnpm verify:assets` | 只读校验**发布资产名**：上传后的真实资产名必须与 latest.yml 的 path / files[].url 逐字一致 |
 | `pnpm sign:release` | 给安装包做 Authenticode 签名（未配置证书时脚本会打印接法） |
 
 > **CI 说明**：`.github/workflows/ci.yml` 分两个 job——`check` 跑 install / test / typecheck / build；
@@ -71,6 +72,7 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
    pnpm dist             # bridge + 桌面端 + NSIS 安装包，产物在 release/
    pnpm release:checksum # 生成 .sha256 与 SHA256SUMS
    pnpm verify:release   # 自检；未签名时退出码 5（见下面的退出码表）
+   pnpm verify:assets    # 资产名一致性校验：本地文件名 ↔ latest.yml ↔ .sha256 ↔ SHA256SUMS
    ```
 
 2. **提交并打 tag**
@@ -89,12 +91,79 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
 
    步骤顺序固定：checkout → install → test → typecheck → 装 Rust → 缓存 cargo → 编译 bridge →
    构建桌面端 → 打 NSIS 包 → 检查发布配置 → （有证书则）签名并记录签名状态 → 生成校验文件 →
-   **产物自检** → 上传工作流产物 → 创建 GitHub Release。
+   **产物自检** → **核对发布资产名（上传前）** → 上传工作流产物 → **创建 GitHub Release（草稿）** →
+   **核对线上资产名** → **发布 Release（草稿转正式）**。
+
+   后三步是发版链上的资产名门禁：先建草稿、把线上真实资产名核对通过，再把草稿转成正式 Release。
+   核对不过就停在草稿态（草稿对公众不可见），不会发出一个自动更新下载不了的版本。
 
 4. **产物在哪**
 
-   - GitHub 仓库的 Releases 页面：`AgentWorkPlatform Setup <version>.exe`、同名 `.sha256`、`SHA256SUMS`、`latest.yml`
+   - GitHub 仓库的 Releases 页面：`AgentWorkPlatform-<version>-Setup.exe`、同名 `.blockmap`、同名 `.sha256`、`SHA256SUMS`、`latest.yml`
+     （文件名里**不能有空格**，见下面「发布资产名必须与 latest.yml 一致」）
    - workflow 运行页的 Artifacts 里也有一份（`windows-installer-<run number>`），失败时同样会留一份便于排查
+
+### 发布资产名必须与 latest.yml 一致（0.2.0 踩过的坑）
+
+GitHub 在保存 Release 资产时会对文件名做规范化（平台侧 `sanitize_file_name`），**空格会被换成点**。
+0.2.0 发布后核对产物时才发现：
+
+| | 本地文件名 | 上传后的真实资产名 |
+|---|---|---|
+| 安装包 | `AgentWorkPlatform Setup 0.2.0.exe` | `AgentWorkPlatform.Setup.0.2.0.exe` |
+
+而 electron-builder 写进 `latest.yml` 的 `path` / `files[].url` 仍是带空格的名字，
+electron-updater 的 generic provider 直接拿它拼下载地址 → 404 → 自动更新下载失败。
+0.2.0 靠发布后人工重传 `latest.yml` 才恢复；现在改成流程内自动拦截。
+
+**现在的做法**：产物名由 `apps/desktop/electron-builder.config.mjs` 的 `artifactName` 决定，
+不含空格（`AgentWorkPlatform-<version>-Setup.exe`），平台不会改写它，
+「上传后的真实资产名」与「latest.yml 里的 path / files[].url」天然逐字相同。
+
+规则与依据（改之前先看，**不要凭印象扩**）：`scripts/lib/github-asset-name.mjs` 顶部记着来源——
+[cli/cli#7024](https://github.com/cli/cli/issues/7024#issuecomment-1473622969)（平台侧规则转述）、
+[cli/cli#10585](https://github.com/cli/cli/issues/10585)（GitHub 员工确认空白字符会被替换，issue 以 not planned 关闭），
+以及 v0.2.0 的实测记录。单元测试见 `tests/github-asset-name.test.ts`。
+
+**两道自动门禁**（都在发版 workflow 里）：
+
+| 步骤 | 做什么 | 不过会怎样 |
+|---|---|---|
+| 核对发布资产名（上传前） | `pnpm verify:assets`：比对产物目录、`latest.yml` 的 path / `files[].url`、`.sha256` 内容里的文件名、`SHA256SUMS` 的条目 | 退出码 3，发布中止 |
+| 核对线上资产名 | 上传完成后用 `gh release view <tag> --json assets` 读回**真实**资产名再比一次 | 退出码 3，Release 停在草稿态、不发布 |
+
+`pnpm verify:assets` 的退出码：0 通过 / 1 用法错误 / 2 必要文件缺失 / 3 资产名不一致（拦住发布）。
+
+**发布后的人工核对点**（每次发完做一遍）：
+
+```powershell
+gh release view <tag> --json assets --jq '.assets[].name'
+```
+
+期望 5 个资产，名字与 `latest.yml` 里的 `path` 逐字相同：
+
+```
+AgentWorkPlatform-<version>-Setup.exe
+AgentWorkPlatform-<version>-Setup.exe.blockmap
+AgentWorkPlatform-<version>-Setup.exe.sha256
+SHA256SUMS
+latest.yml
+```
+
+再顺带确认两件事：
+
+- `latest.yml` 里 `path` / `files[].url` 指向的文件，在 Release 资产清单里**存在**；
+- `SHA256SUMS` 里列的每个文件，都能在 Release 资产清单里找到（不多不少）。
+
+### 校验文件里写什么名字
+
+- `<安装包>.sha256`：内容是 `<sha256>  <安装包的资产名>`——写**安装包**的名字，
+  不是 `.sha256` 自己的名字（写错的话，用户拿到的校验文件对不上自己下载的文件）。
+- `SHA256SUMS`：只列**真正会发布的资产**（安装包、`.blockmap`、`.sha256`、`latest.yml`），
+  不列打包目录里的其它文件（`builder-debug.yml` 之类线上并不存在，列进去 `sha256sum -c` 会报错）。
+- `.blockmap` 必须发布：它是 NSIS 差分更新的依据，缺了只能退回整包下载。
+
+两份文件都由 `pnpm release:checksum` 生成，名字取自同一个 `artifactName`。
 
 ### 为什么现在的安装包没签名
 
