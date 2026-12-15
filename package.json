@@ -1,6 +1,6 @@
 {
   "name": "agent-work-platform",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "统一管理本机所有编程 Agent 的桌面工作台",
