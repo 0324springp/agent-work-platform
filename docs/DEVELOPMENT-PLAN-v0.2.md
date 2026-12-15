@@ -74,7 +74,7 @@
 | N2 | 小程序分发、应用商店上架、微信生态 | 会触发支付/标识/平台规则一整套合规（见 §5），与"面向开发者的免费本地工具"定位冲突 |
 | N3 | 通用编排画布、Agent 构造器、"造 Agent 平台" | 外部证据显示头部厂商正在关停这类形态（§0.1）；【建议】做这类产品的沉没成本极高 |
 | N4 | 多平台（macOS / Linux） | 【现状】`docs/PLAN.md` 关键决策 #2 是刻意的 Windows-only；ConPTY / Win32 / Job Object / 注册表扫描 / NSIS 全是 Windows 绑定。跨平台抽象会持续摊薄 Windows 深度投入 |
-| N5 | 移动端、Web 端、服务端、headless 模式 | 【现状】当前无 Docker / 无服务端 / 无 Web 端 / 无 headless（`apps/desktop/electron-builder.yml`） |
+| N5 | 移动端、Web 端、服务端、headless 模式 | 【现状】当前无 Docker / 无服务端 / 无 Web 端 / 无 headless（`apps/desktop/electron-builder.config.mjs`） |
 | N6 | 自建模型代理、提示词编排、token 托管 | 【现状】全仓 `packages/` 与 `apps/desktop/src/` grep `fetch(\|axios\|WebSocket\|XMLHttpRequest` **零命中**；AI 能力完全来自被托管的第三方进程 |
 | N7 | 本轮不做 M5 并行编排（N 路派发 + worktree 隔离 + 结果对比） | 前置已具备（写型会话互斥 `main/sessions/guard.ts`、worktree 工具 `main/changes/worktree.ts`），但三项加起来 15–25 人日且不解决"装不上/用不了"，推迟到 P4 之后单独评估 |
 | N8 | 本机多用户隔离、跨机配置同步、团队共享 | 无账号无后端 → 见 §4.1。【现状】`SECURITY.md`「不在范围内」已明示"不提供本机多用户隔离" |
@@ -120,8 +120,8 @@
 | P0-1 | CI 补跑测试 | `.github/workflows/ci.yml`（现只有 install/typecheck/build 三步） | 增加 `pnpm test` step；建议同时加 `pnpm --filter @awp/desktop typecheck` 显式校验 |
 | P0-2 | bridge 可在干净 runner 编译 | `scripts/build-bridge.mjs:22`（`cargo build --release --locked --offline`）、`native/agent-bridge/.cargo/config.toml`（rsproxy 镜像） | 去掉 `--offline`；提供 CI 模式（CI 用官方 crates.io + `actions/cache` 缓存 `~/.cargo/registry`），本地仍可保留镜像 |
 | P0-3 | 发布 workflow | 新增 `.github/workflows/release.yml` | install → test → typecheck → build → build:bridge → dist → `pnpm verify:release` → 上传 Release + SHA256 + `latest.yml` |
-| P0-4 | 代码签名 | `scripts/sign-release.mjs`（已支持 PFX / 证书库 / SHA1 三种接法，无需改 `electron-builder.yml`） | 首选 SignPath Foundation 免费申请；兜底 Certum Open Source 或 IV 自购（路线见 `docs/CODE-SIGNING.md`） |
-| P0-5 | 自动更新 | `apps/desktop/package.json`（当前无 electron-updater 依赖）、`apps/desktop/electron-builder.yml` | 引入 electron-updater + generic provider，指向 GitHub Releases；**同时必须**改 `PRIVACY.md` / `README.md` 并提供关闭开关 |
+| P0-4 | 代码签名 | `scripts/sign-release.mjs`（已支持 PFX / 证书库 / SHA1 三种接法，无需改 `electron-builder.config.mjs`） | 首选 SignPath Foundation 免费申请；兜底 Certum Open Source 或 IV 自购（路线见 `docs/CODE-SIGNING.md`） |
+| P0-5 | 自动更新 | `apps/desktop/package.json`（已引入 electron-updater 6.8.11）、`apps/desktop/electron-builder.config.mjs` | 引入 electron-updater + generic provider，指向 GitHub Releases；**同时必须**改 `PRIVACY.md` / `README.md` 并提供关闭开关 |
 | P0-6 | 版本号策略 | 根 `package.json`（当前 `0.1.0`） | SemVer；公开可安装版定为 `0.2.0`；tag 与 package.json version 对齐 |
 | P0-7 | 文档对齐（只修会误导用户的） | `README.md:33`（写 `user_version = 8`，实际 10，见 `docs/PROGRESS.md:20`）、`README.md:50,77`（未签名说明）、`renderer/components/AgentDoctor.tsx:97`（停留在 M3 前）、`docs/PLAN.md:152`（写"56 个 invoke 通道"）、`docs/PLAN.md:69,71`（声称 `packages/adapters` / `packages/ui` 有内容） | 一次性订正，并把"文档-实现对照"列入发版 checklist |
 
@@ -174,16 +174,25 @@
 
 【现状】为什么必须现在做：`SECURITY.md`「信任边界」明确写着归档器"按**本机可信文件**设计，不把不可信输入当作安全边界……畸形输入导致解析失败、崩溃或资源占用属于健壮性问题"。面向公众发布后，陌生用户装的第三方 Agent 的会话文件就是**不可信输入**，这条免责不再成立。
 
+> **落地状态（2026-12-15）**：P1 第三轮完成，**P1 全部任务已收口**。
+> 本轮做的是 P1 最后两项：解析器健壮性（P1-3）与回归样本集（P1-4）。
+> 解析入口统一到 `packages/parsers/src/safe.ts`（10 类 Agent 同一套失败语义），
+> 单文件解析失败只跳过该文件、不中断导入、不崩主进程，错误可定位到 Agent / 文件 / 行；
+> 建立 `tests/fixtures/parsers/` 脱敏样本集（20 份）＋ 显式更新的基线文件；
+> 体积 / 行数 / 行长 / 事件数四道上限 + 时间预算；`pnpm test` 120 → 142 条全绿。
+> 机制与用法见 `docs/SECURITY-MODEL.md` §11。
+> P1-5（诊断包）在第二轮已落地；**P1-6（6 个高风险模块补测试）仍未做**，是 P1 之后唯一挂账项。
+
 #### 任务清单
 
 | ID | 任务 | 落点 | 说明 |
 |---|---|---|---|
 | P1-1 | 渲染进程开 sandbox | `apps/desktop/src/main/index.ts`（P1 第二轮已改为 `sandbox: true`） | 【现状】**已完成**：实机查证发现打包产物的 preload 里有 `require("zod")`（preload 从 `@awp/core` 根入口取通道常量，根入口依赖 zod），sandbox 下 preload 只能 require `electron/events/timers/url` → preload 加载即抛错，`window.awp` 为 undefined，整个应用变白。修法：通道常量拆到零依赖的 `packages/core/src/channels.ts`，preload 改从 `@awp/core/channels` 取。结论与证据见 `docs/SECURITY-MODEL.md` §7 |
 | P1-2 | 三档能力模型 + 路径白名单 + 破坏性操作二次确认 | `packages/core/src/capabilities.ts`（纯声明，可单测）+ `packages/core/src/gate.ts`（开关语义）+ `apps/desktop/src/main/gate.ts`（执行）+ 渲染层确认面板 | 【现状】P1 第二轮已接入主进程 IPC 注册处，**默认只记录不拦截**（开关默认关，拦截逻辑已完整实现）；审计日志 + 一键诊断包已落地。详细机制见 `docs/SECURITY-MODEL.md` §5–§8 |
-| P1-3 | 解析器健壮性（输入视为不可信） | `packages/parsers/src/*`、`apps/desktop/src/main/archive/sources.ts:18-19` | 收紧上限（现 `MAX_SOURCE_BYTES = 64MB` / `MAX_SQLITE_BYTES = 2GB`）；加解析超时与内存上限；畸形 JSONL / 损坏 zstd / 超大文件不得抛未捕获异常；加"格式版本探测 + 降级提示" |
-| P1-4 | 回归样本集 | 新增 `tests/fixtures/parsers/<agentId>/` | 【现状】`packages/parsers` 目前 8 个 parser（`packages/parsers/src/index.ts`）**无样本集**，公开仓库不含用户数据 → 上游改格式会静默丢历史。每加 parser 必须带一份脱敏样本 |
-| P1-5 | 一键诊断包（用户主动触发） | 新增 `apps/desktop/src/main/diagnostics.ts` + 设置面板入口 | 本地打包 `logs/`、DB schema 版本、Agent 体检结果、系统信息，脱敏后生成本地 zip，用户自行决定发不发。**不自动上传** |
-| P1-6 | 高风险模块补测试 | `tests/` | 【现状】以下 6 个模块**零测试**：`changes/service.ts`(13.2KB)、`changes/git.ts`(11.7KB)、`pty/manager.ts`(15.6KB)、`bridge/client.ts`(16.2KB)、`db/archive-repo.ts`(12.3KB)、`window/embed.ts`(22.9KB) |
+| P1-3 | 解析器健壮性（输入视为不可信） | `packages/parsers/src/{safe,limits}.ts`、`apps/desktop/src/main/archive/importer.ts` | 【现状】**已完成**（第三轮）：统一入口 `parseFile()` 永不抛异常，10 类 Agent（8 个 JSONL + OpenCode/ZCode 两个 SQLite）同一套失败语义；文件级失败只跳过该文件、错误记入 `status.errors`（含 Agent / 文件 / 行号）；上限：单文件 32 MiB、单行 1 MiB、20 万行、5 万事件、5 秒预算；坏 zstd、截断 JSONL、非 UTF-8 字节、深层嵌套均有测试覆盖。**未做**「格式版本探测 + 降级提示」——上游文件里没有可靠的版本字段可依赖 |
+| P1-4 | 回归样本集 | `tests/fixtures/parsers/` | 【现状】**已完成**（第三轮）：10 类 Agent × {正常, 畸形} 共 20 份脱敏样本（全部自行构造的假数据，无真实会话、无联网下载）＋ 6 组跨 Agent 极端输入（空 / 截断 / 非 UTF-8 / 深层嵌套 / 垃圾内容 / 字段错乱）；配套 `baseline.json` 基线（确定性摘要），**只能显式更新**（`pnpm test:baselines`），测试里绝不自动接受新结果 |
+| P1-5 | 一键诊断包（用户主动触发） | `apps/desktop/src/main/{zip,audit-store}.ts` + 设置面板入口 | 【现状】**已完成**（第二轮）：设置页「安全 → 诊断包 → 导出」，产出 `%APPDATA%/AgentWorkPlatform/data/diagnostics/awp-diagnostics-*.zip`；含 manifest / 应用日志 / 审计日志，用户目录与密钥类字段脱敏；**不自动上传** |
+| P1-6 | 高风险模块补测试 | `tests/` | 【现状】**仍未做**（P1 之后唯一挂账项）：以下 6 个模块仍**零测试**：`changes/service.ts`(13.2KB)、`changes/git.ts`(11.7KB)、`pty/manager.ts`(15.6KB)、`bridge/client.ts`(16.2KB)、`db/archive-repo.ts`(12.3KB)、`window/embed.ts`(22.9KB)。注意 `changes/service.ts` 的路径越界部分已随第三轮收敛到 `packages/core/src/paths.ts` 并有测试，但该模块其余逻辑仍未覆盖 |
 
 #### 验收标准
 
@@ -205,9 +214,9 @@
 | 任务 | 人日 | 依据 |
 |---|---|---|
 | P1-1 | 1–2 | preload 已核查无需改；主要成本是实机回归矩阵（终端 + 嵌入 + 通知 + 归档） |
-| P1-2 | 5–8 | 最大头。涉及 63 个 preload invoke 方法的分档、6–8 个破坏性通道的 UI 确认、路径白名单接入。参考 `main/changes/repos.ts:71-74` `resolveRepoPath` 的既有实现思路 |
-| P1-3 | 3–5 | 8 个 parser 各加边界处理 + 超时；需构造畸形样本 |
-| P1-4 | 2–4 | 8 个 parser × (1 份脱敏样本 + 1 条断言)，按每份 0.25–0.5 人日 |
+| P1-2 | 5–8 | 最大头。涉及 71 个 preload invoke 方法的分档、6–8 个破坏性通道的 UI 确认、路径白名单接入。参考 `main/changes/repos.ts:71-74` `resolveRepoPath` 的既有实现思路 |
+| P1-3 | 3–5（实际约 1.5） | 8 个 JSONL parser 各加边界处理 + 超时；需构造畸形样本。实际做法：把失败边界抽到一层（`safe.ts`）而不是在 8 个 parser 里各写一遍，另把 OpenCode/ZCode 的行解析一并纳入，所以比估算便宜 |
+| P1-4 | 2–4（实际约 1） | 8 个 JSONL parser × (1 份脱敏样本 + 1 条断言)，按每份 0.25–0.5 人日。实际补到 10 类 Agent × 2 份样本 + 1 个基线文件 + 1 条基线比对测试 |
 | P1-5 | 2–3 | 打包 + 脱敏规则 + UI 入口 |
 | P1-6 | 5–8 | 4 个模块，按每个 1–2 人日 |
 | **合计** | **18–30 人日** | 约 4–6 自然周（单人） |
@@ -650,7 +659,7 @@
 | 阶段 | 目标 | 关键产出 | 验收（摘要） | 周期（人日 / 自然周，单人） | 前置依赖 |
 |---|---|---|---|---|---|
 | **P0 发布基础设施** | 能装 | CI 跑测试；bridge 可在干净 runner 编译；release workflow；代码签名；自动更新；版本策略；文档订正 | 干净 VM 装上不弹"未知发布者"；`verify:release` 全 PASS；Release 含 SHA256 + `latest.yml` | **9–13 人日 / 2–3 周** | 无（外部审核并行等待） |
-| **P1 安全与可信** | 敢装 | `sandbox: true`；三档能力模型 + 路径白名单 + 破坏性操作二次确认；parser 健壮性；回归样本集；一键诊断包；高风险模块测试 | 0 功能回归；`destructive` 100% 确认；畸形输入 0 崩溃；≥4 个高风险模块有测试 | **18–30 人日 / 4–6 周** | P0-3（发布流水线） |
+| **P1 安全与可信** | 敢装 | `sandbox: true`；三档能力模型 + 路径白名单 + 破坏性操作二次确认；parser 健壮性；回归样本集；一键诊断包；高风险模块测试 | 0 功能回归；`destructive` 100% 确认；畸形输入 0 崩溃；≥4 个高风险模块有测试 | **18–30 人日 / 4–6 周**（第三轮已收口 P1-3 / P1-4，P1-6 高风险模块补测试仍挂账） | P0-3（发布流水线） |
 | **P2 零运维与首次体验** | 能用 | 首次运行向导 + Agent 安装指引；示例工作区 / 演示模式；安装矩阵回归；bridge 自动重连；迁移备份回滚；首次告知；配置导出导入 | 零外部文档走通首任务；4/4 环境矩阵通过；bridge 自愈 ≥95%；迁移回滚演练成功 | **11–17 人日 / 3–4 周** | P0（产物）；P1-1（sandbox 边界） |
 | **P3 口碑与分发** | 有人用 | 仓库门面（描述 / topics / 首屏 / 截图）；Scoop + winget 清单；反馈通道；文档补齐；文档-实现对照常态化 | ≤3 击到下载；非作者 issue ≥1 且 72h 首响；清单合入 | **5–8 人日 / 1–2 周** | P0；P2 |
 | **P4 从用户长场景** | 长出场景 | `docs/USE-CASES.md`；场景准入四标准；首个场景实现（a/b/c 待数据定） | ≥10 条场景记录；1 个场景获 ≥3 用户确认且已合入 | **11–24 人日 / 3–6 周** | P1–P3 全部完成 + 真实用户数据 |
@@ -668,12 +677,12 @@
 
 1. **同仓库已有先例**。例：P1-2 的能力闸门按"先覆盖 6–8 个破坏性通道"试点估，依据是 `packages/core/src/ipc.ts:3-88` 的通道表与 `main/changes/repos.ts:71` 的既有反查实现。
 2. **历史产出速率**。【现状】`docs/PROGRESS.md` 记录 M4.5（等待信号 + 统一历史）与 P1（审阅闭环 + 互斥）两轮共新增约 13 个源文件、测试从 44 → 51 个；主干提交节奏约每 1–2 周一轮。折算约 **每轮 3–6 人日**。
-3. **规模量化**。例：P1-4 = 8 个 parser（`packages/parsers/src/index.ts`）× (1 份脱敏样本 + 1 条断言)，按每份 0.25–0.5 人日。
+3. **规模量化**。例：P1-4 = 8 个 JSONL parser（`packages/parsers/src/index.ts`）× (1 份脱敏样本 + 1 条断言)，按每份 0.25–0.5 人日。实际落地扩到 10 类 Agent × 2 份样本，并多出基线文件与基线比对测试。
 4. **外部流程时长单独计**。SignPath 审核 1–2 周、证书签发数个工作日、4 台测试环境准备——这些是日历时间，不计入人日。
 
 **不确定性来源（会推高区间上界）**：
 - 实机 GUI 验证（窗口嵌入 / DPI / 中文输入法）只能人工，且历史上是主要返工点（见 `docs/RELEASE-CHECKLIST.md` §1 的 9 项未勾验收项）；
-- 上游 Agent 会话格式漂移不可控（8 个 parser 无样本集，靠 P1-4 补齐后才收敛）；
+- 上游 Agent 会话格式漂移不可控（第三轮已建样本集与基线，能发现「结果变了」，但**发现漂移后仍要人工判断该怎么兼容**）；
 - 首次公开后的 issue 种类与数量不可预测；
 - 本计划按单人执行，区间下界假设"无插队需求"。
 
@@ -700,8 +709,8 @@
 | 快照直接写回用户磁盘 | `apps/desktop/src/main/changes/snapshot.ts:176-177,279` |
 | 单实例锁 | `apps/desktop/src/main/index.ts:73` |
 | SQLite 特例硬编码 | `apps/desktop/src/main/archive/sources.ts:16` |
-| 归档体积上限 | `apps/desktop/src/main/archive/sources.ts:18-19` |
-| 8 个 parser / 10 个 manifest | `packages/parsers/src/index.ts`；`packages/registry/agents/*.json`（10 个） |
+| 归档体积上限 | `packages/parsers/src/limits.ts`（第三轮统一：单文件 32 MiB / 单行 1 MiB / 20 万行 / 5 万事件 / 5 秒）；发现上限仍在 `apps/desktop/src/main/archive/sources.ts` |
+| 10 类 Agent 的解析入口 / 10 个 manifest | `packages/parsers/src/index.ts`（8 个 JSONL parser）+ `packages/parsers/src/{opencode,zcode}.ts`（2 个 SQLite 行解析，第三轮从主进程搬入，与前 8 个共用同一套失败边界）；`packages/registry/agents/*.json`（10 个 manifest） |
 | 空壳包 | `packages/adapters/src/index.ts`（15 行）、`packages/ui/src/index.ts`（6 行）；`packages/ui` 不在任何 tsconfig |
 | main 规模 44 文件 / 305,752 字节 | 本次统计 `apps/desktop/src/main` |
 | 零测试的高风险模块 | `docs/PUBLIC-READINESS-AUDIT.md` §4.2 |

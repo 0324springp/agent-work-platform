@@ -1,4 +1,4 @@
-# 安全模型（P1 第二轮：接入、留痕与实机结论）
+# 安全模型（P1 第三轮：解析失败边界与回归样本集）
 
 > 本文在第一轮（P1 第一轮：模型与基础设施）之上续写。
 >
@@ -19,11 +19,13 @@
 | 破坏性二次确认 | §8 | 渲染层弹框 + 主进程强制校验挑战令牌；默认关闭 |
 | 越界检查收敛 | §9 | `main/changes/{service,worktree}.ts` 改用 `packages/core/src/paths.ts` |
 | 开关与设置 | §5.3 | 设置页「安全」区 + 三个环境变量；默认值写在 core 里 |
-| 单测 | §10 | 新增 21 条（94 → 115，全绿） |
+| 解析失败边界 | §11 | 10 类 Agent 统一入口；文件级失败不致命，错误可定位到 Agent / 文件 / 行 |
+| 回归样本集 | §11.6 | 20 份脱敏样本 + 1 个基线文件；基线只能显式更新 |
+| 单测 | §10 | 新增 27 条（115 → 142，全绿） |
 
 **本轮明确没做**：不开沙箱之外的额外内核隔离、不做 Agent 进程自身的权限收敛
-（见 §11，那是产品固有边界）、不碰 `archive:import-for-session` 死通道
-（见 §12）、不删任何测试、不放宽任何断言。
+（见 §12，那是产品固有边界）、不碰 `archive:import-for-session` 死通道
+（见 §13）、不删任何测试、不放宽任何断言。
 
 ## 1. 三档能力模型
 
@@ -79,7 +81,7 @@
 
 **84 条 = invoke 72 + 事件 12**（第一轮是 79 = invoke 67 + 事件 12，
 本轮新增 5 条 `security:*` 治理通道）。preload 暴露其中 **71 条 invoke**，
-唯一没暴露的是已知死通道 `archive:import-for-session`（见 §12）。
+唯一没暴露的是已知死通道 `archive:import-for-session`（见 §13）。
 
 | 档位 | 数量 | 占比 |
 |---|---|---|
@@ -492,9 +494,203 @@ renderer                      main
 | `tests/zip.test.ts` | 2 | CRC-32 标准校验值、zip 结构与内容还原 |
 | `tests/capabilities.test.ts` | +1 | 本轮调整的四条通道落在 write 档 |
 
+第三轮新增 27 条（`pnpm test` 从 115 → 142，全绿）：
+
+| 文件 | 条数 | 覆盖 |
+|---|---|---|
+| `tests/parser-boundary.test.ts` | 7 | 空文件 / 超体积 / 解析器抛异常 / 时间预算 / 坏行定位到行号 / 文件级失败不连累下次 / 事件数上限 |
+| `tests/parser-malformed.test.ts` | 5 | 10 类 Agent × {正常, 畸形} 全跑一遍 + 6 组跨 Agent 极端输入 |
+| `tests/parser-fixtures.test.ts` | 3 | 样本集与基线逐字段比对；新增样本必须登记；解析结果确定性 |
+| `tests/parser-limits.test.ts` | 7 | 默认上限值、上限覆盖、超大文件、超长行、行数超限、事件数超限、12.9 MiB 压力样本 |
+
 另外两处既有断言按事实更新（不是放宽）：通道总数 79 → 84（新增 5 条 security 通道）。
 
-## 11. 应用层拦不住的部分
+## 11. 解析失败边界与回归样本集
+
+这一轮处理的是另一类不可信输入：**别人 App 的私有会话文件**。
+
+Claude Code / Codex / Gemini CLI / Copilot CLI / OpenCode / pi / WorkBuddy / Qoder /
+deepseekHarness / ZCode 这 10 类 Agent 的会话文件，格式随时会变，也可能是畸形、截断、
+超大或非 UTF-8 的内容。`SECURITY.md` 里「畸形输入导致解析失败、崩溃或资源占用属于健壮性
+问题」那条免责，在面向陌生用户分发之后不再成立。
+
+### 11.1 失败分两层，不要混
+
+| 层级 | 含义 | 处理 |
+|---|---|---|
+| **文件级失败** | 这一个文件没读出来（太大 / 畸形 / 解压失败 / 解析器崩了） | 记一条结构化错误，**跳过这个文件**，其它文件照常导入 |
+| **任务级失败** | 扫描本身出了问题（目录读不了、设置读写不了） | 整次导入作废，记 `status.lastError` |
+
+判断口径只有一条：**能不能定位到一个具体文件**。能定位到就是文件级，定位不到才是任务级。
+
+### 11.2 边界拦在哪一层
+
+所有解析都从同一个入口过：`packages/parsers/src/safe.ts` 的 `parseFile()`。
+它**永远不抛异常**，只返回结构化结果：
+
+```ts
+interface ParseOutcome {
+  ok: boolean          // 是否产出了会话
+  session: ParsedSession | null
+  failure: ParseFailure | null   // 文件级失败原因
+  issues: ParseIssue[]           // 过程中的问题（坏行、超长行……）
+  elapsedMs: number
+}
+```
+
+| 层 | 位置 | 职责 |
+|---|---|---|
+| 入口边界 | `packages/parsers/src/safe.ts` | 体积 / 行数 / 行长 / 时间预算四道护栏；接住解析器抛出的任何异常 |
+| 解析器 | `packages/parsers/src/*.ts` | 只报「哪一行有问题」，不决定怎么处理 |
+| 导入器 | `apps/desktop/src/main/archive/importer.ts` | 把文件级失败记进 `status.errors` 与日志，然后继续下一个文件 |
+| 库类 Agent | `packages/parsers/src/{opencode,zcode}.ts` | OpenCode / ZCode 的「行 → 事件」从主进程搬到这里，和另外 8 类共用同一套失败语义 |
+
+**10 类 Agent 现在走的是同一条路**：8 类 JSONL 走 `parseFile()`；
+OpenCode / ZCode 原来是主进程里的特例（`main/archive/sources.ts` 的 `SQLITE_PARSERS`），
+本轮把它们的行级解析逻辑抽到 `packages/parsers`，主进程那边只剩「读库 + 落库」。
+这样单条消息坏 JSON、单条分片坏 JSON 也只是跳过那一条，不再牵动整库。
+
+### 11.3 错误怎么上报
+
+文件级失败会写进 `ArchiveStatus.errors`（`packages/core/src/archive.ts` 的 `ArchiveFileError`，
+最多保留最近 50 条），同时写应用日志。每条都带：
+
+| 字段 | 含义 |
+|---|---|
+| `agentId` | 哪个 Agent（`claude-code` / `opencode` / …） |
+| `parserId` | 用的哪个 parser |
+| `sourcePath` / `fileName` | 哪个文件 |
+| `kind` | 失败类别（`too-large` / `empty` / `timeout` / `crash` / `no-session` / `zstd-decompress-failed` / `malformed-row` …） |
+| `line` | 定位到第几行；定位不到为 `null` |
+| `message` | 人话描述 |
+
+行级问题的定位来自解析器本身：每个 JSONL parser 在 `JSON.parse` 失败时
+调 `onIssue({ kind: 'malformed-line', line: n })`，边界层把它转成 issue。
+所以「哪个 Agent 的哪个文件的第几行坏了」是能查出来的，不是「解析失败」四个字。
+
+### 11.4 护栏与上限
+
+护栏定义在 `packages/parsers/src/limits.ts`：
+
+| 护栏 | 默认值 | 超限时的行为 |
+|---|---|---|
+| `maxFileBytes` | 32 MiB | 整个文件跳过，连解码都不做 |
+| `maxLineChars` | 1 MiB | 该行截断；截断后多半解析不了，于是跳过该行 |
+| `maxLines` | 20 万行 | 尾部行全部丢弃 |
+| `maxEvents` | 5 万条 | 停止产出事件（内存占用有界） |
+| `timeBudgetMs` | 5 秒 | 丢弃该文件的结果 |
+
+**终止性保证来自前四道，不是来自时间预算。** 输入有界（体积 × 行长 × 行数都有上限），
+解析器的循环次数就有界，因此解析必然在有界时间内结束；时间预算只是额外的软护栏。
+上限值本身有断言（`tests/parser-limits.test.ts`），改上限要连基线一起改。
+
+### 11.5 畸形输入的实际表现
+
+下表是 `tests/parser-malformed.test.ts` 跑出来的真实结果（不是设计意图，是实际输出）：
+
+| 样本 | 结果 |
+|---|---|
+| `claude-code/normal.jsonl` | 解析出 5 条事件 |
+| `claude-code/malformed.jsonl` | 解析出 5 条事件（坏行跳过，好行保留） |
+| `codex/normal.jsonl` | 解析出 5 条事件 |
+| `codex/malformed.jsonl` | 解析出 3 条事件 |
+| `gemini/normal.jsonl` | 解析出 3 条事件 |
+| `gemini/malformed.jsonl` | 解析出 3 条事件 |
+| `copilot/normal.jsonl` | 解析出 3 条事件 |
+| `copilot/malformed.jsonl` | 解析出 1 条事件 |
+| `pi/normal.jsonl` | 解析出 4 条事件 |
+| `pi/malformed.jsonl` | 解析出 3 条事件 |
+| `dsh/normal.jsonl` | 解析出 6 条事件 |
+| `dsh/malformed.jsonl` | 解析出 1 条事件 |
+| `workbuddy/normal.jsonl` | 解析出 5 条事件 |
+| `workbuddy/malformed.jsonl` | 解析出 2 条事件 |
+| `qoder/normal.jsonl` | 解析出 5 条事件 |
+| `qoder/malformed.jsonl` | 解析出 1 条事件 |
+| `opencode/normal.json` | 解析出 5 条事件 |
+| `opencode/malformed.json` | 解析出 2 条事件 |
+| `zcode/normal.json` | 解析出 5 条事件 |
+| `zcode/malformed.json` | 解析出 1 条事件 |
+
+另有一组跨 Agent 的极端输入（`_edge/`），每个文本 parser 都要过一遍：
+
+| 输入 | 覆盖的类别 |
+|---|---|
+| `empty.jsonl` | 空文件 |
+| `truncated.jsonl` | 截断的 JSONL |
+| `invalid-utf8.jsonl` | 非 UTF-8 字节（替换成 U+FFFD，不抛错） |
+| `deep-nesting.jsonl` | 深层嵌套（400 层） |
+| `garbage.jsonl` | 完全不是 JSON 的垃圾内容 |
+| `field-chaos.jsonl` | 字段类型错乱 / 缺字段 / 多余字段 / 时间戳异常 / 路径含非法字符 |
+
+**超大单行与超大文件不进样本集**（会占仓库体积），改为在测试里现造：
+`tests/parser-limits.test.ts` 造 12.9 MiB 文本 + 4 MiB 单行，实测解析耗时 39 ms、
+产出 8192 条事件、内存增长有界。
+
+### 11.6 回归样本集与基线
+
+样本集在 `tests/fixtures/parsers/`，**全部是我们自己构造的脱敏假数据**：
+没有真实用户会话内容，也没有从网上下载的别人的会话文件。
+
+```
+tests/fixtures/parsers/
+├── baseline.json          # 样本 → 期望解析结果（基线）
+├── README.md              # 怎么用、怎么给新 Agent 补样本
+├── _edge/                 # 跨 Agent 的极端输入
+│   ├── empty.jsonl
+│   ├── truncated.jsonl
+│   ├── invalid-utf8.jsonl
+│   ├── deep-nesting.jsonl
+│   ├── garbage.jsonl
+│   └── field-chaos.jsonl
+├── claude-code/           # 每类 Agent：normal.* + malformed.*
+│   ├── normal.jsonl
+│   └── malformed.jsonl
+├── codex/  gemini/  copilot/  pi/  dsh/  workbuddy/  qoder/
+├── opencode/              # 库类：行快照（JSON）
+│   ├── normal.json
+│   └── malformed.json
+└── zcode/
+    ├── normal.json
+    └── malformed.json
+```
+
+基线里记的是**确定性摘要**：会话 id / 标题 / 工作区 / 模型 / 时间戳 / token /
+事件条数 / 事件类型序列 / 工具名序列 / 失败类别 / 问题类别。
+刻意不放绝对路径、耗时和带本地化日期的回退标题（后者归一成 `<fallback>`），
+否则基线会随机器和语言变。
+
+**基线只能显式更新**：
+
+```powershell
+pnpm test              # 只比对，不写基线；不一致时打印逐字段差异
+pnpm test:baselines    # 显式重新生成基线（改 parser 后确认差异是预期的再跑）
+pnpm test:baselines -- --check   # 只比对不写入（CI 可用）
+```
+
+测试里**不会**自动接受新结果——否则基线永远追不上代码，等于没有基线。
+新增样本却没更新基线，测试会直接失败（防止新样本悄悄不被回归覆盖）。
+
+### 11.7 怎么给一个新 Agent 补样本
+
+1. 在 `packages/registry/agents/<agentId>.json` 里登记 manifest（`discover[].parser` 指向 parser id）；
+2. 写 parser（`packages/parsers/src/<agentId>.ts`），实现 `sniff` 与 `parse`；
+3. 在 `packages/parsers/src/index.ts` 注册；
+4. 造样本：`tests/fixtures/parsers/<agentId>/normal.<ext>`（正常）与 `malformed.<ext>`（畸形）；
+   库类 Agent 用行快照 JSON（字段名对齐 `OpenCodeSessionRow` / `ZCodeSessionRow`）；
+5. 把新 Agent 加进 `tests/parser-fixtures.ts` 的 `TEXT_AGENTS` 或 `ROWS_AGENTS`；
+6. 跑 `pnpm test:baselines` 生成基线，**人工看一遍 diff** 再提交；
+7. 如果是库类 Agent，顺手在 `apps/desktop/src/main/archive/sources.ts` 的 `SQLITE_PARSERS` 里登记。
+
+样本内容必须脱敏：假的路径、假的名字、假的时间戳；不要放任何真实会话正文。
+
+### 11.8 这一轮没做
+
+- 没有做「格式版本探测 + 降级提示」：上游 Agent 的文件里没有版本字段可依赖，
+  现在只能靠 `sniff` 的置信度判断归属。
+- 没有把解析失败暴露到 UI：失败明细在 `status.errors` 与日志里，界面暂时看不到。
+- 样本集只覆盖「我们自己造的格式」：真实世界里的格式漂移只能等用户报障再补样本。
+
+## 12. 应用层拦不住的部分
 
 这一节必须写清楚，否则容易给人「开了闸门就安全了」的错觉。
 
@@ -511,7 +707,7 @@ renderer                      main
 5. **归档导入读别的 App 的私有数据目录**。`archive:import` 是 destructive，
    闸门能确认、留痕，但**读得到就是读得到**——它读的是用户自己机器上其他 Agent 的历史。
 
-## 12. 本轮发现但未修的问题
+## 13. 本轮发现但未修的问题
 
 1. **`archive:import-for-session` 仍是死通道**。常量已定义、主进程未注册、preload 未暴露，
    登记为 destructive。本轮**没有顺手接上**（该删还是该接还没定）。
@@ -533,7 +729,7 @@ renderer                      main
    不是「当前打开的工作区根」。两者不是一回事——如果将来有「一个工作区里有多个仓库」的场景，
    这里要重新审一遍。
 
-## 13. 需要人决定的事项
+## 14. 需要人决定的事项
 
 1. **什么时候打开 `enforce`？** 现在是只记录。建议的门槛是：审计日志里连续一段时间
    没有出现「本该拦却没拦」的误判模式，再在设置页打开。
@@ -549,7 +745,7 @@ renderer                      main
 7. **审计日志的保留策略合不合适**：2 MiB / 天、5 个轮转、14 天。
    本地开发者可能想要更长。
 
-## 14. 附：实机验证怎么复现
+## 15. 附：实机验证怎么复现
 
 ```powershell
 # 1. 构建
