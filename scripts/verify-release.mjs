@@ -20,8 +20,9 @@
  *   AWP_RELEASE_VERSION=<版本>   期望版本，默认取 tag / 根 package.json
  *   AWP_RELEASE_TAG=<tag>        期望 tag，默认取 GITHUB_REF_NAME
  *   AWP_SIGNATURE_POLICY=required|optional  签名门禁策略，默认 required（未签名即失败）
- *   AWP_REQUIRE_SIGNATURE=0      旧开关，等价于 optional
- *   AWP_ALLOW_UNSIGNED=1         旧开关，等价于 optional：仍打印未满足项，退出码 0
+ *   AWP_REQUIRE_SIGNATURE=0      旧开关：仅在未设置 AWP_SIGNATURE_POLICY 时等价于 optional
+ *   AWP_ALLOW_UNSIGNED=1         旧开关：等价于 optional（即使策略是 required），
+ *                                仍打印未满足项，退出码 0
  *   AWP_SIGNATURE_PROBE=<命令>   指定用于询问操作系统签名状态的命令
  *                              （默认依次尝试 powershell / pwsh；两者都不可用时
  *                               按 PE 内嵌签名表判定「有没有签名」）
@@ -100,16 +101,29 @@ const pkgVersion = pkg.version
 const expectedVersion = args.version || process.env.AWP_RELEASE_VERSION || (tag ? tag.replace(/^v/, '') : pkgVersion)
 const expectedArch = args.arch || 'x64'
 /**
- * 签名策略：
+ * 签名策略（按优先级从高到低）：
+ *   1. AWP_SIGNATURE_POLICY=required|optional   主开关；未设置时默认 required
+ *   2. AWP_REQUIRE_SIGNATURE=0                  旧开关：仅在第 1 项未设置时等价于 optional
+ *   3. AWP_ALLOW_UNSIGNED=1                     旧开关：等价于 optional，且不受第 1 项约束
+ *   策略取值不认识时一律按 required 处理（fail-closed：宁可拦住发布，也不误放行）。
+ *
+ * 判定结果：
  *   required（默认）未签名 → FAIL，退出码 5
  *   optional           未签名 → 记为未满足项并明确打印，退出码 0
- * 兼容旧开关：AWP_REQUIRE_SIGNATURE=0 等价于 optional，AWP_ALLOW_UNSIGNED=1 等价于 optional。
  */
 const signaturePolicy = (
   process.env.AWP_SIGNATURE_POLICY ||
   (process.env.AWP_REQUIRE_SIGNATURE === '0' ? 'optional' : 'required')
 ).toLowerCase()
-const allowUnsigned = signaturePolicy === 'optional' || process.env.AWP_ALLOW_UNSIGNED === '1'
+const allowUnsignedBySwitch = process.env.AWP_ALLOW_UNSIGNED === '1'
+const allowUnsigned = signaturePolicy === 'optional' || allowUnsignedBySwitch
+/** 放行来源要如实写进输出：是主开关放行的，还是靠 AWP_ALLOW_UNSIGNED=1 兜的 */
+const allowUnsignedReason =
+  signaturePolicy === 'optional'
+    ? 'AWP_SIGNATURE_POLICY=optional'
+    : allowUnsignedBySwitch
+      ? 'AWP_ALLOW_UNSIGNED=1'
+      : ''
 
 /** 产品名以 electron-builder 配置为准，解析不到时回落到仓库里的默认值 */
 const product = args.product || readProductName(root)
@@ -341,7 +355,7 @@ async function checkSignature() {
   }
   if (signature.status === 'NotSigned') {
     const detail = allowUnsigned
-      ? '未签名（未满足项，已按 AWP_ALLOW_UNSIGNED=1 放行）：用户安装时仍会看到「未知发布者」'
+      ? `未签名（未满足项，已按 ${allowUnsignedReason} 放行）：用户安装时仍会看到「未知发布者」`
       : '未签名：没有有效 Authenticode 签名，用户安装时会看到「未知发布者」'
     record(
       '代码签名',
@@ -406,7 +420,7 @@ if (exitCode === EXIT.SIGNATURE) {
   console.error(
     '签名未满足：产物未签名，或签名状态无法校验。\n' +
       '  · 要发布已签名版本：注入证书后执行 pnpm sign:release（见 CONTRIBUTING「发版流程」）。\n' +
-      '  · 要明知名义下发布未签名版本：AWP_ALLOW_UNSIGNED=1 pnpm verify:release（仍会打印未满足项）。'
+      '  · 要明知名义下发布未签名版本：AWP_SIGNATURE_POLICY=optional（或 AWP_ALLOW_UNSIGNED=1）pnpm verify:release（仍会打印未满足项）。'
   )
 } else if (exitCode !== EXIT.OK) {
   console.error('产物不满足发布条件，请按上面的失败项修正后重跑。')

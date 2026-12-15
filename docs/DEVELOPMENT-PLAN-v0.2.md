@@ -129,7 +129,7 @@
 
 #### 验收标准（可执行 / 可观测）
 
-1. `pnpm verify:release` 全部 PASS；严格模式下 `AWP_REQUIRE_SIGNATURE=1 pnpm verify:release` 也 PASS（该脚本已支持此开关，见 `scripts/verify-release.mjs`）。
+1. `pnpm verify:release` 全部 PASS；严格模式下 `AWP_REQUIRE_SIGNATURE=1 pnpm verify:release` 也 PASS（该脚本已支持此开关，见 `scripts/verify-release.mjs`；注意 `AWP_REQUIRE_SIGNATURE` 只在未设置 `AWP_SIGNATURE_POLICY` 时才参与判定）。
 2. `pnpm sign:release -- --verify` 返回 `Status = Valid`。
 3. 全新 `windows-latest` runner 上 `pnpm build:bridge` 成功（当前做不到，`--offline` 依赖本机 crate 缓存）。
 4. 故意提交一个失败测试 → CI 必须变红。
@@ -717,7 +717,7 @@
 | CI 不跑测试、bridge 不可复现 | `.github/workflows/ci.yml`（无 test step）、`scripts/build-bridge.mjs:22`、`CONTRIBUTING.md`「CI 说明」 |
 | 未签名 + SHA256 + 放行说明 | `README.md:50,77`；`docs/TODO.md`「签名决策」`[~]`；`scripts/sign-release.mjs` |
 | 签名三条路径与成本 | `docs/CODE-SIGNING.md`（SignPath / Certum / IV；含 SignPath 要求 CI 可验证构建） |
-| 产物自检与严格模式开关 | `scripts/verify-release.mjs`（`AWP_REQUIRE_SIGNATURE=1`） |
+| 产物自检与严格模式开关 | `scripts/verify-release.mjs`（`AWP_REQUIRE_SIGNATURE=1`；`AWP_SIGNATURE_POLICY` 未设置时才生效） |
 | 空状态零价值 / 无安装引导 | `apps/desktop/src/renderer/src/App.tsx:31-42`、`QuickDispatch.tsx:145`、`AgentDoctor.tsx`（只探测）、`AgentDoctor.tsx:97`（文案停留在 M3 前） |
 | 隐私立场与"以后加联网要显式写出"承诺 | `PRIVACY.md:3`、「这份说明会不会变」 |
 | 不提供本机多用户隔离 | `SECURITY.md`「不在范围内」 |

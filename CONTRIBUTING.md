@@ -58,7 +58,7 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
 | 版本号 | 根 `package.json` 与 `apps/desktop/package.json` | 两处 `version` 要一起改、保持一致；tag  `v` + 这个版本号 |
 | 自动更新源 | `apps/desktop/update-feed.json` 的 `url` | 填发布资产所在地址的根目录，例：`https://github.com/<owner>/<repo>/releases/latest/download`（本仓库对应 `https://github.com/0324springp/agent-work-platform/releases/latest/download`）。留空则本次产物没有 `latest.yml`，release workflow 会直接报错拦住 |
 | 签名证书 | 仓库 Secrets：`AWP_SIGN_PFX_BASE64`（base64 后的 `.pfx`）+ `AWP_SIGN_PFX_PASSWORD` | 没有就不配，产物会以「未签名」发布（见下） |
-| 签名策略 | 仓库变量：`AWP_SIGNATURE_POLICY` | `required`（默认，未签名即失败不发版）/ `optional`（允许发未签名版本，Release 说明里会标注） |
+| 签名策略 | 仓库变量：`AWP_SIGNATURE_POLICY` | `required`（默认，未签名即失败不发版）/ `optional`（允许发未签名版本，Release 说明里会标注）。旧开关 `AWP_ALLOW_UNSIGNED=1` 等价于 `optional`（优先级见下） |
 
 ### 步骤
 
@@ -125,9 +125,11 @@ workflow 会在 Release 说明与运行摘要里明确写出「未签名」，�
 | 2 | 产物缺失 | 没跑 `pnpm dist`，或 `--release-dir` 指错了 |
 | 3 | 校验和不符 | 产物被改动过，或 `.sha256` 与文件对不上 |
 | 4 | 元数据不一致 | `latest.yml` 的版本 / 路径与 tag 或安装包文件名对不上 |
-| 5 | 签名未满足 | 未签名或签名无效（配 `AWP_SIGNATURE_POLICY=optional` 可放行，但仍会打印未满足项） |
+| 5 | 签名未满足 | 未签名或签名无效（配 `AWP_SIGNATURE_POLICY=optional` 或 `AWP_ALLOW_UNSIGNED=1` 可放行，但仍会打印未满足项） |
 
 这几条判定有回归测试兜着：`tests/verify-release.test.ts` 会在 `pnpm test` 里实际跑一遍产物齐全 / 缺失 / 校验和不符 / 版本不一致 / 未签名五种情况。
+测试的子进程不继承宿主环境里的签名变量（`AWP_SIGNATURE_POLICY` / `AWP_ALLOW_UNSIGNED` / `AWP_REQUIRE_SIGNATURE` / `AWP_SIGNATURE_PROBE` 一律由用例自己声明），
+所以本地开发机、CI runner 和发版 runner 上跑出来的结果一致。
 
 ### 签名是怎么判的
 
@@ -136,6 +138,24 @@ workflow 会在 Release 说明与运行摘要里明确写出「未签名」，�
   这一步问不到就按上一条判定签名状态，并在输出里写明「宿主签名校验器不可用」；产物确实带内嵌签名却无法确认有效性时，
   按 fail-closed 处理（判失败，不放行）。
 - 要指定用哪个命令问操作系统：`AWP_SIGNATURE_PROBE=pwsh pnpm verify:release`。
+
+### 签名门禁的优先级
+
+三个开关的作用关系（`scripts/verify-release.mjs` 按这个顺序解析）：
+
+| 开关 | 作用 | 说明 |
+|---|---|---|
+| `AWP_SIGNATURE_POLICY` | 主开关 | `required`（默认）/ `optional`；不认识的取值按 `required` 处理（fail-closed：宁可拦住发布，也不误放行） |
+| `AWP_REQUIRE_SIGNATURE=0` | 旧开关 | 只在没设 `AWP_SIGNATURE_POLICY` 时等价于 `optional` |
+| `AWP_ALLOW_UNSIGNED=1` | 旧开关 | 等价于 `optional`，且不受主开关约束（主开关是 `required` 也会放行） |
+
+- `optional` 与 `AWP_ALLOW_UNSIGNED=1` 都不会伪装成「已签名」：未签名仍然记为**未满足项**并打印在输出里，
+  只是退出码从 5 变成 0；`required` 下未签名产物一律退出码 5。
+- 输出里会写明这次是按哪条路径放行的（`AWP_SIGNATURE_POLICY=optional` 还是 `AWP_ALLOW_UNSIGNED=1`）。
+
+> 发版 workflow 里 `AWP_SIGNATURE_POLICY` 只在需要它的步骤声明（检查发布配置 / 产物自检 / 创建 Release / 发布摘要），
+> 不放在 workflow 级 env——workflow 级 env 会漏进 `pnpm test` 步骤，
+> 宿主环境里的 `optional` 会把测试里「required 下未签名应判失败」的断言变成 0。
 
 ## 动手前先读
 
