@@ -22,8 +22,10 @@ concurrency:
 env:
   # 与本地开发机（Asia/Shanghai）一致，避免日期相关断言随 runner 默认时区漂移
   TZ: Asia/Shanghai
-  # 签名策略：required（默认，未签名即失败）| optional（未签名也发，但明确标注未签名）
-  AWP_SIGNATURE_POLICY: ${{ vars.AWP_SIGNATURE_POLICY || 'required' }}
+  # 签名策略不放 workflow 级：workflow 级 env 会漏进 Test 步骤，
+  # 宿主环境里的 optional 会把「required 下未签名应判失败」的用例变成 0
+  #（0.2.0 的发版就断在这里）。需要它的步骤各自声明，见下方各步骤的 env。
+  #
   # 签名材料由维护者以 GitHub Secrets 注入，仓库里不存放任何证书 / 口令
   AWP_SIGN_PFX_BASE64: ${{ secrets.AWP_SIGN_PFX_BASE64 }}
   AWP_SIGN_PFX_PASSWORD: ${{ secrets.AWP_SIGN_PFX_PASSWORD }}
@@ -50,6 +52,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test
+        # 测试用例自己声明签名策略（子进程不继承宿主环境），这里的值只是显式兜底：
+        # runner 上有没有残留的 AWP_SIGNATURE_POLICY，都不会改变用例的判定。
+        env:
+          AWP_SIGNATURE_POLICY: required
         run: pnpm test
 
       - name: Typecheck
@@ -59,6 +65,9 @@ jobs:
       # 自动更新源只有一个配置点：apps/desktop/update-feed.json 的 url 字段。
       - name: 检查发布配置
         shell: pwsh
+        env:
+          # 只在这一步需要：把本次生效的签名策略打出来，核对发布意图
+          AWP_SIGNATURE_POLICY: ${{ vars.AWP_SIGNATURE_POLICY || 'required' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $feed = Get-Content 'apps\desktop\update-feed.json' -Raw | ConvertFrom-Json
@@ -153,6 +162,9 @@ jobs:
       # 最后一道门禁：产物存在 / 校验和一致 / latest.yml 元数据一致 / 架构匹配 / 签名状态。
       # 未签名时按 AWP_SIGNATURE_POLICY 决定是失败（required）还是放行并标注（optional）。
       - name: 产物自检
+        # 只在这一步需要：签名门禁策略（required 未签名即失败 / optional 放行并标注）
+        env:
+          AWP_SIGNATURE_POLICY: ${{ vars.AWP_SIGNATURE_POLICY || 'required' }}
         run: pnpm verify:release
 
       - name: 上传工作流产物
@@ -173,11 +185,14 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 只在这一步需要：把本次发布实际生效的签名策略写进 Release 说明
+          AWP_SIGNATURE_POLICY: ${{ vars.AWP_SIGNATURE_POLICY || 'required' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $tag = if ($env:GITHUB_REF_NAME -like 'v*') { $env:GITHUB_REF_NAME } else { "v$pkg" }
           $signed = if ($env:AWP_SIGNED -eq 'true') { '已签名' } else { '未签名（用户安装时 Windows 会提示「未知发布者」）' }
+          $policy = if ($env:AWP_SIGNATURE_POLICY -eq 'optional') { 'optional（允许发未签名版本）' } else { 'required（未签名即失败）' }
           $notes = @(
             "AgentWorkPlatform $pkg（Windows x64）",
             '',
@@ -185,6 +200,7 @@ jobs:
             "- 校验文件：``AgentWorkPlatform Setup $pkg.exe.sha256`` / ``SHA256SUMS``",
             "- 自动更新清单：``latest.yml``",
             "- 代码签名：$signed",
+            "- 签名门禁策略：$policy",
             '',
             '核对 SHA-256：',
             '```powershell',
@@ -207,7 +223,10 @@ jobs:
       - name: 发布摘要
         if: always()
         shell: pwsh
+        env:
+          # 只在这一步需要：把本次生效的签名策略写进运行摘要
+          AWP_SIGNATURE_POLICY: ${{ vars.AWP_SIGNATURE_POLICY || 'required' }}
         run: |
           $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $signed = if ($env:AWP_SIGNED -eq 'true') { '已签名' } else { '未签名' }
-          "版本 $pkg · 签名 $signed · 产物目录 release/" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "版本 $pkg · 签名 $signed · 策略 $env:AWP_SIGNATURE_POLICY · 产物目录 release/" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
