@@ -5,9 +5,10 @@
  * 零第三方依赖，只读文件系统，不改动任何产物。
  *
  * 检查项：
- *   1. 产物存在      安装包 / SHA-256 校验文件 / latest.yml / 解包目录与原生依赖
+ *   1. 产物存在      安装包 / blockmap / SHA-256 校验文件 / latest.yml / 解包目录与原生依赖
  *   2. 校验和一致    安装包 SHA-256 与 .sha256 文件一致；latest.yml 的 sha512 与实物一致
- *   3. 元数据一致    latest.yml 的 version 与 tag / package.json 一致；path 与安装包文件名一致
+ *   3. 元数据一致    latest.yml 的 version 与 tag / package.json 一致；
+ *                    path / files[].url 与安装包文件名一致；产物名是 GitHub 原样保留的名字
  *   4. 架构匹配      解包主程序是 PE 头，机器类型与配置的架构一致；安装包文件名符合命名规则
  *   5. 签名状态      有证书必须 Valid；无证书明确报「未签名」并以非零退出码标为未满足项
  *
@@ -39,6 +40,8 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readArtifactName } from './lib/artifact-name.mjs'
+import { isGithubSafeAssetName, resolveGithubAssetName } from './lib/github-asset-name.mjs'
 import { readProductName } from './lib/product-name.mjs'
 import { readPeInfo, readSignatureStatus } from './lib/signature-status.mjs'
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
@@ -127,7 +130,11 @@ const allowUnsignedReason =
 
 /** 产品名以 electron-builder 配置为准，解析不到时回落到仓库里的默认值 */
 const product = args.product || readProductName(root)
-const installerName = `${product} Setup ${expectedVersion}.exe`
+/**
+ * 安装包文件名以 electron-builder 的 artifactName 为准（scripts/lib/artifact-name.mjs）。
+ * 产物名、latest.yml 的 path / files[].url、.sha256、SHA256SUMS 全都按这一个名字走。
+ */
+const installerName = await readArtifactName(root, expectedVersion, { productName: product })
 const installer = join(releaseDir, installerName)
 const checksumFile = join(releaseDir, `${installerName}.sha256`)
 const latestYml = join(releaseDir, 'latest.yml')
@@ -186,6 +193,8 @@ function checkFile(name, path, min, failClass = 'missing') {
 
 // 1) 产物存在
 const installerExists = checkFile('NSIS 安装包', installer, 50 * 1024 * 1024)
+// blockmap 是 NSIS 差分更新的依据，必须随安装包一起发布
+checkFile('NSIS 差分更新 blockmap', join(releaseDir, `${installerName}.blockmap`), 1)
 checkFile('SHA-256 校验文件', checksumFile, 1)
 checkFile('latest.yml（自动更新清单）', latestYml, 1)
 checkFile('主程序 exe', join(unpacked, `${product}.exe`), 1024)
@@ -271,6 +280,24 @@ if (existsSync(latestYml) && installerExists) {
     record('latest.yml 产物路径', 'PASS', ymlPath)
   }
 
+  // files[].url 同样是 electron-updater 拼下载地址的依据，必须与 path 逐字一致
+  const ymlUrls = [...yml.matchAll(/^\s*-\s*url:\s*(.+)$/gm)].map((match) =>
+    match[1].trim().replace(/^['"]|['"]$/g, '')
+  )
+  const badUrl = ymlUrls.find((url) => url !== installerName)
+  if (ymlUrls.length === 0) {
+    record('latest.yml files[].url', 'FAIL', 'latest.yml 里没有 files[].url', 'metadata')
+  } else if (badUrl !== undefined) {
+    record(
+      'latest.yml files[].url',
+      'FAIL',
+      `files[].url 里有 ${badUrl}，与产物名 ${installerName} 不一致（自动更新会下载错文件）`,
+      'metadata'
+    )
+  } else {
+    record('latest.yml files[].url', 'PASS', `${ymlUrls.length} 项，全部等于 ${installerName}`)
+  }
+
   if (!ymlSha512) {
     record('latest.yml sha512', 'FAIL', 'latest.yml 缺少 sha512', 'checksum')
   } else {
@@ -325,11 +352,32 @@ if (existsSync(mainExe)) {
   }
 }
 
-const expectedName = `${product} Setup ${expectedVersion}.exe`
+const expectedName = installerName
 if (basename(installer) === expectedName) {
   record('安装包命名', 'PASS', expectedName)
 } else {
   record('安装包命名', 'FAIL', `文件名应为 ${expectedName}`, 'metadata')
+}
+
+/**
+ * 产物名必须是 GitHub 原样保留的名字。
+ *
+ * GitHub 上传资产时会对文件名做规范化（平台侧 sanitize_file_name）：空格换成点。
+ * 一旦名字被改写，线上资产名就和 latest.yml 里的 path / files[].url 对不上，
+ * electron-updater 拼出来的下载地址就是 404（0.2.0 发布后人工补救过一次）。
+ * 详见 scripts/lib/github-asset-name.mjs 顶部的依据说明。
+ */
+if (isGithubSafeAssetName(installerName)) {
+  record('资产名 GitHub 安全', 'PASS', `${installerName}（上传后原样保留）`)
+} else {
+  const resolved = resolveGithubAssetName(installerName)
+  record(
+    '资产名 GitHub 安全',
+    'FAIL',
+    `上传后资产名会变成 ${resolved.name ?? '（推不出来）'}，与 latest.yml 里的名字不一致；` +
+      '请把 apps/desktop/electron-builder.config.mjs 的 artifactName 改成不含空格等字符的名字',
+    'metadata'
+  )
 }
 
 // 5) 签名状态

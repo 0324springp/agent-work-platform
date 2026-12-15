@@ -19,6 +19,18 @@ const outputDir = (process.env.AWP_RELEASE_OUTPUT || '../../release').trim()
 const config = {
   appId: 'com.agentworkplatform.desktop',
   productName: 'AgentWorkPlatform',
+  // 产物文件名：不能用空格。
+  //
+  // GitHub 在保存 Release 资产时会对文件名做规范化（平台侧 sanitize_file_name），
+  // 空格会被换成点：本地 "AgentWorkPlatform Setup 0.2.0.exe" 上传后变成
+  // "AgentWorkPlatform.Setup.0.2.0.exe"，而 electron-builder 写进 latest.yml 的
+  // path / files[].url 仍是带空格的名字 → electron-updater 拼出的下载地址 404。
+  // 0.2.0 就翻车过一次，发布后靠人工重传 latest.yml 才恢复自动更新。
+  //
+  // 规则与依据见 scripts/lib/github-asset-name.mjs 顶部的说明。
+  // 改这个名字时记得同步：scripts/verify-release-assets.mjs 会校验
+  // 「上传后的真实资产名」与 latest.yml 里的 path / files[].url 逐字相同。
+  artifactName: '${productName}-${version}-Setup.${ext}',
   directories: {
     buildResources: 'build',
     output: outputDir

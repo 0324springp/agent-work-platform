@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { readArtifactName } from '../scripts/lib/artifact-name.mjs'
 import { readProductName } from '../scripts/lib/product-name.mjs'
 
 /**
@@ -21,7 +22,8 @@ const script = join(root, 'scripts', 'verify-release.mjs')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const version = pkg.version
 const product = 'AgentWorkPlatform'
-const installerName = `${product} Setup ${version}.exe`
+// 产物名以 electron-builder 的 artifactName 为准（与发版链上其它脚本同源）
+const installerName = await readArtifactName(root, version)
 const MIN_INSTALLER_BYTES = 50 * 1024 * 1024
 
 /**
@@ -107,6 +109,8 @@ function createFixture(options: { embeddedSignature?: boolean } = {}): Fixture {
   const resources = join(unpacked, 'resources')
   const nativeDir = join(resources, 'app.asar.unpacked', 'node_modules')
   writePeX64(join(unpacked, `${product}.exe`))
+  // blockmap：NSIS 差分更新要用，必须随安装包一起产出
+  writeFileSync(join(dir, `${installerName}.blockmap`), 'blockmap')
   writeFileWithSize(join(resources, 'app.asar'), 2048)
   writeFileWithSize(join(resources, 'agent-bridge.exe'), 2048)
   writeFileWithSize(join(nativeDir, 'better-sqlite3', 'prebuilds', 'win32-x64.node'), 2048)

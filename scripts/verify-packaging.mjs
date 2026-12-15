@@ -23,6 +23,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { expandArtifactName, readArtifactName } from './lib/artifact-name.mjs'
+import { isGithubSafeAssetName, resolveGithubAssetName } from './lib/github-asset-name.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const desktop = join(root, 'apps', 'desktop')
@@ -131,10 +133,55 @@ if (config) {
   /* --------------------------- 3. 产物清单 --------------------------- */
 
   const publish = Array.isArray(config.publish) ? config.publish[0] : null
+  /**
+   * 产物名以 electron-builder 的 artifactName 为准。
+   *
+   * 这里必须和 scripts/lib/artifact-name.mjs 算出的一致：发版链上「产物名 →
+   * latest.yml → 线上资产名」是一条线，解析出两套名字就等于这条线断了。
+   */
+  const artifactName = await readArtifactName(root, rootPkg.version)
+  const configArtifactName =
+    typeof config.artifactName === 'string' && config.artifactName.trim()
+      ? expandArtifactName(config.artifactName.trim(), {
+          productName: productName || 'AgentWorkPlatform',
+          version: rootPkg.version,
+          ext: 'exe'
+        })
+      : artifactName
+
+  if (artifactName !== configArtifactName) {
+    fail(
+      '产物名解析',
+      `命名推导得到 ${artifactName}，配置 artifactName 展开得到 ${configArtifactName}，两者不一致`
+    )
+  } else {
+    pass('产物名解析', artifactName)
+  }
+
+  /**
+   * 产物名不能含平台会改写的字符（空格等）。
+   *
+   * GitHub 上传 Release 资产时会规范化文件名（空格 → 点），
+   * 名字被改写后线上资产名就与 latest.yml 里的 path / files[].url 对不上，
+   * electron-updater 拼出的下载地址会 404。0.2.0 发布后人工补救过一次。
+   * 依据见 scripts/lib/github-asset-name.mjs。
+   */
+  if (isGithubSafeAssetName(artifactName)) {
+    pass('产物名 GitHub 安全', artifactName + '（上传后原样保留）')
+  } else {
+    const resolved = resolveGithubAssetName(artifactName)
+    fail(
+      '产物名 GitHub 安全',
+      `上传后资产名会变成 ${resolved.name ?? '（推不出来）'}，与 latest.yml 里的名字不一致；` +
+        '请改 electron-builder.config.mjs 的 artifactName'
+    )
+  }
+
   const artifacts = []
-  if (productName) {
-    artifacts.push(productName + ' Setup ' + rootPkg.version + '.exe')
-    artifacts.push(productName + ' Setup ' + rootPkg.version + '.exe.sha256')
+  if (artifactName) {
+    artifacts.push(artifactName)
+    artifacts.push(artifactName + '.blockmap')
+    artifacts.push(artifactName + '.sha256')
   }
   artifacts.push('SHA256SUMS')
   if (publish?.url) {
