@@ -1,0 +1,6 @@
+{"type":"workspace-directories","directories":["D:/work/demo"],"timestamp":1764573600000,"sessionId":"qd-fixture-1"}
+{"type":"runtime-config","model":"qd-demo","timestamp":1764573600100}
+{"type":"last-prompt","lastPrompt":"装依赖","timestamp":1764573600200}
+{"type":"user","timestamp":1764573601000,"sessionId":"qd-fixture-1","message":{"role":"user","content":"帮我装个依赖"}}
+{"type":"assistant","timestamp":1764573602000,"sessionId":"qd-fixture-1","message":{"role":"assistant","model":"qd-demo","content":[{"type":"thinking","thinking":"先看包管理器"},{"type":"text","text":"好的"},{"type":"tool_use","name":"Bash","input":{"command":"npm i"}}],"usage":{"input_tokens":100,"output_tokens":20}}}
+{"type":"user","timestamp":1764573603000,"sessionId":"qd-fixture-1","message":{"role":"user","content":[{"type":"tool_result","name":"Bash","content":"added 1 package"}]}}

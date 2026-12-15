@@ -1,0 +1,8 @@
+{"type":"session","version":4,"id":"dsh-fixture-1","createdAt":1764573600000,"cwd":"D:/work/demo"}
+{"type":"session/title","time":1764573600000,"data":{"title":"跑一下"}}
+{"type":"user/message","time":1764573601000,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"跑一下"}]}}
+{"type":"user/message","time":1764573601100,"data":{"source":{"kind":"system"},"content":[{"type":"text","text":"内部注入，不该进归档"}]}}
+{"type":"assistant/message","time":1764573602000,"data":{"message":{"source":{"model":"dsh-demo"},"content":[{"type":"reasoning","text":"先看脚本"},{"type":"text","text":"好的"}]},"usage":{"inputTokens":100,"outputTokens":20}}}
+{"type":"tool/call","time":1764573603000,"data":{"name":"shell","arguments":{"command":"pnpm test"}}}
+{"type":"tool/result","time":1764573604000,"data":{"name":"shell","message":{"content":[{"type":"text","text":"all green"}]},"meta":{"operation":"modify","path":"a.ts"}}}
+{"type":"turn/end","time":1764573605000,"data":{}}

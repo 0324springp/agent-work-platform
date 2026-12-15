@@ -1,0 +1,7 @@
+{"type":"workspace-directories","directories":["D:/work/demo"],"timestamp":1764650000000,"sessionId":"qd-bad-1"}
+{"type":"user","timestamp":1764650001000,"sessionId":"qd-bad-1","message":{"role":"user","content":"半截的内容
+{"type":"user","timestamp":1764650002000,"sessionId":"qd-bad-1","message":{"role":"user","content":[{"type":"text","text":42}]}}
+{"type":"user","timestamp":1764650003000,"sessionId":"qd-bad-1"}
+{"type":"assistant","timestamp":"not-a-date","sessionId":"qd-bad-1","message":{"role":"assistant","content":"不是数组","usage":{"input_tokens":"many"}}}
+{"type":"assistant","timestamp":1764650005000,"sessionId":"qd-bad-1","message":{"role":"assistant","content":[{"type":"tool_use","name":null,"input":"不是对象"}],"extra":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+{"type":"runtime-config","timestamp":1764650006000,"model":123,"cwd":"D:\\work\\de<mo>?|*.:.txt"}

@@ -1,0 +1,9 @@
+{"timestamp":"2026-12-02T12:00:00.000Z","type":"session_meta","payload":{"id":"cx-fixture-1","cwd":"D:/work/demo","timestamp":"2026-12-02T12:00:00.000Z","originator":"codex_cli_rs"}}
+{"timestamp":"2026-12-02T12:00:00.100Z","type":"turn_context","payload":{"cwd":"D:/work/demo","model":"gpt-demo"}}
+{"timestamp":"2026-12-02T12:00:01.000Z","type":"event_msg","payload":{"type":"user_message","message":"跑一下测试"}}
+{"timestamp":"2026-12-02T12:00:02.000Z","type":"event_msg","payload":{"type":"agent_reasoning","text":"先看脚本"}}
+{"timestamp":"2026-12-02T12:00:03.000Z","type":"event_msg","payload":{"type":"agent_message","message":"好的，正在跑"}}
+{"timestamp":"2026-12-02T12:00:04.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"pnpm\",\"test\"]}"}}
+{"timestamp":"2026-12-02T12:00:05.000Z","type":"response_item","payload":{"type":"function_call_output","name":"shell","output":"all green"}}
+{"timestamp":"2026-12-02T12:00:06.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":800,"output_tokens":120}}}}
+{"timestamp":"2026-12-02T12:00:07.000Z","type":"event_msg","payload":{"type":"task_complete","completed_at":"2026-12-02T12:00:07.000Z"}}

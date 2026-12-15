@@ -1,0 +1,7 @@
+{"type":"mode","mode":"normal","sessionId":"cc-fixture-1"}
+{"type":"system","subtype":"init","cwd":"D:/work/demo","model":"claude-sonnet-4","version":"2.1.334","timestamp":"2026-12-02T11:00:00.000Z","sessionId":"cc-fixture-1"}
+{"type":"user","cwd":"D:/work/demo","message":{"role":"user","content":"帮我装个依赖"},"timestamp":"2026-12-02T11:00:01.000Z","sessionId":"cc-fixture-1","isMeta":false,"isSidechain":false}
+{"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4[1m]","content":[{"type":"thinking","thinking":"先看包管理器"},{"type":"text","text":"好的"},{"type":"tool_use","id":"call_1","name":"Bash","input":{"command":"npm i left-pad"}}],"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":50,"cache_creation_input_tokens":10}},"timestamp":"2026-12-02T11:00:02.000Z","sessionId":"cc-fixture-1"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"added 1 package"}]},"timestamp":"2026-12-02T11:00:03.000Z","sessionId":"cc-fixture-1"}
+{"type":"ai-title","aiTitle":"装依赖","sessionId":"cc-fixture-1"}
+{"type":"cost-state","sessionId":"cc-fixture-1","totalCostUSD":0.42,"modelUsage":{"claude-sonnet-4":{"inputTokens":160,"outputTokens":20}}}

@@ -1,0 +1,5 @@
+{"sessionId":"gm-fixture-1","projectHash":"proj-1","startTime":"2026-12-02T11:34:35.248Z","lastUpdated":"2026-12-02T11:34:52.615Z","kind":"main"}
+{"id":"m1","timestamp":"2026-12-02T11:34:35.249Z","type":"user","content":[{"text":"<session_context>\nThis is the Gemini CLI.\n- **Workspace Directories:**\n  - D:\\work\\demo\n</session_context>"}]}
+{"$set":{"lastUpdated":"2026-12-02T11:34:35.250Z"}}
+{"id":"m2","timestamp":"2026-12-02T11:34:48.306Z","type":"user","content":[{"text":"当前是什么模型"}]}
+{"id":"m3","timestamp":"2026-12-02T11:34:52.615Z","type":"gemini","content":"我是 Gemini CLI","thoughts":[{"subject":"","description":"The"},{"subject":"","description":"user"},{"subject":"","description":"is"},{"subject":"","description":"asking"}],"model":"gemini-3-pro","tokens":{"input":13169,"output":30,"cached":0,"thoughts":91,"tool":0,"total":13290}}

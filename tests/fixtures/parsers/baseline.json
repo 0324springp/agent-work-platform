@@ -1,0 +1,553 @@
+{
+  "fixtures": {
+    "claude-code/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": "cc-bad-1",
+        "title": "第一条是正常的",
+        "cwd": "D:\\work\\de<mo>?|*.:.txt",
+        "model": "claude-sonnet-4",
+        "startedAt": 1796288400000,
+        "endedAt": 1796288406000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 4,
+        "eventCount": 5,
+        "eventTypes": [
+          "message",
+          "message",
+          "tool_call",
+          "message",
+          "message"
+        ],
+        "toolNames": [
+          "Read"
+        ]
+      }
+    },
+    "claude-code/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "cc-fixture-1",
+        "title": "装依赖",
+        "cwd": "D:/work/demo",
+        "model": "claude-sonnet-4",
+        "startedAt": 1796209200000,
+        "endedAt": 1796209203000,
+        "inputTokens": 160,
+        "outputTokens": 20,
+        "cost": 0.42,
+        "messageCount": 3,
+        "eventCount": 5,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call",
+          "tool_result"
+        ],
+        "toolNames": [
+          "Bash",
+          "Bash"
+        ]
+      }
+    },
+    "codex/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": "cx-bad-1",
+        "title": "<fallback>",
+        "cwd": "D:/work/demo",
+        "model": null,
+        "startedAt": 1796292000000,
+        "endedAt": 1796292007000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 2,
+        "eventCount": 3,
+        "eventTypes": [
+          "tool_call",
+          "message",
+          "message"
+        ],
+        "toolNames": [
+          "shell"
+        ]
+      }
+    },
+    "codex/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "cx-fixture-1",
+        "title": "跑一下测试",
+        "cwd": "D:/work/demo",
+        "model": "gpt-demo",
+        "startedAt": 1796212800000,
+        "endedAt": 1796212807000,
+        "inputTokens": 800,
+        "outputTokens": 120,
+        "cost": null,
+        "messageCount": 3,
+        "eventCount": 5,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call",
+          "tool_result"
+        ],
+        "toolNames": [
+          "shell",
+          "shell"
+        ]
+      }
+    },
+    "copilot/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": "cp-bad-1",
+        "title": "<fallback>",
+        "cwd": "D:\\work\\de<mo>?|*.:.txt",
+        "model": null,
+        "startedAt": 1796306400100,
+        "endedAt": 1796306405000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 0,
+        "eventCount": 1,
+        "eventTypes": [
+          "tool_call"
+        ],
+        "toolNames": [
+          "tool"
+        ]
+      }
+    },
+    "copilot/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "cp-fixture-1",
+        "title": "你好",
+        "cwd": "D:/work/demo",
+        "model": "mai-code-2-flash",
+        "startedAt": 1796218269359,
+        "endedAt": 1796218442000,
+        "inputTokens": 19858,
+        "outputTokens": 11,
+        "cost": null,
+        "messageCount": 2,
+        "eventCount": 3,
+        "eventTypes": [
+          "message",
+          "message",
+          "tool_call"
+        ],
+        "toolNames": [
+          "powershell"
+        ]
+      }
+    },
+    "dsh/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": "dsh-bad-1",
+        "title": "<fallback>",
+        "cwd": "D:/work/demo",
+        "model": null,
+        "startedAt": 1764650000000,
+        "endedAt": 1764650007000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 0,
+        "eventCount": 1,
+        "eventTypes": [
+          "tool_call"
+        ],
+        "toolNames": [
+          "tool"
+        ]
+      }
+    },
+    "dsh/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "dsh-fixture-1",
+        "title": "跑一下",
+        "cwd": "D:/work/demo",
+        "model": "dsh-demo",
+        "startedAt": 1764573600000,
+        "endedAt": 1764573605000,
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "cost": null,
+        "messageCount": 3,
+        "eventCount": 6,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call",
+          "tool_result",
+          "file_edit"
+        ],
+        "toolNames": [
+          "shell",
+          "shell"
+        ]
+      }
+    },
+    "gemini/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": "gm-bad-1",
+        "title": "content 字段是字符串",
+        "cwd": "D:\\work\\de<mo>?|*.:.txt",
+        "model": null,
+        "startedAt": 1796299200000,
+        "endedAt": 1796299205000,
+        "inputTokens": "0many",
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 3,
+        "eventCount": 3,
+        "eventTypes": [
+          "message",
+          "message",
+          "message"
+        ],
+        "toolNames": []
+      }
+    },
+    "gemini/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "gm-fixture-1",
+        "title": "当前是什么模型",
+        "cwd": "D:\\work\\demo",
+        "model": "gemini-3-pro",
+        "startedAt": 1796211275248,
+        "endedAt": 1796211292615,
+        "inputTokens": 13169,
+        "outputTokens": 30,
+        "cost": null,
+        "messageCount": 3,
+        "eventCount": 3,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message"
+        ],
+        "toolNames": []
+      }
+    },
+    "opencode/malformed.json": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-row"
+      ],
+      "session": {
+        "sourceId": "oc-bad-1",
+        "title": "<fallback>",
+        "cwd": null,
+        "model": null,
+        "startedAt": 1764650000000,
+        "endedAt": 1764650060000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 1,
+        "eventCount": 2,
+        "eventTypes": [
+          "tool_call",
+          "message"
+        ],
+        "toolNames": [
+          "read"
+        ]
+      }
+    },
+    "opencode/normal.json": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "oc-fixture-1",
+        "title": "示例会话",
+        "cwd": "D:/work/demo",
+        "model": "demo/demo-model",
+        "startedAt": 1764573600000,
+        "endedAt": 1764573660000,
+        "inputTokens": 1200,
+        "outputTokens": 340,
+        "cost": 0.0123,
+        "messageCount": 3,
+        "eventCount": 5,
+        "eventTypes": [
+          "message",
+          "message",
+          "reasoning",
+          "tool_call",
+          "tool_result"
+        ],
+        "toolNames": [
+          "read",
+          "read"
+        ]
+      }
+    },
+    "pi/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": "pi-bad-1",
+        "title": "content 是字符串",
+        "cwd": "D:/work/demo",
+        "model": 123,
+        "startedAt": 1796313600000,
+        "endedAt": 1796313606000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 2,
+        "eventCount": 3,
+        "eventTypes": [
+          "message",
+          "tool_call",
+          "message"
+        ],
+        "toolNames": [
+          "x"
+        ]
+      }
+    },
+    "pi/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "pi-fixture-1",
+        "title": "帮我看看这个文件",
+        "cwd": "D:/work/demo",
+        "model": "demo-model",
+        "startedAt": 1796223600000,
+        "endedAt": 1796223602000,
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "cost": 0.02,
+        "messageCount": 3,
+        "eventCount": 4,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call"
+        ],
+        "toolNames": [
+          "read_file"
+        ]
+      }
+    },
+    "qoder/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": "qd-bad-1",
+        "title": "<fallback>",
+        "cwd": "D:/work/demo",
+        "model": 123,
+        "startedAt": 1764650000000,
+        "endedAt": 1764650006000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 0,
+        "eventCount": 1,
+        "eventTypes": [
+          "tool_call"
+        ],
+        "toolNames": [
+          "tool"
+        ]
+      }
+    },
+    "qoder/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "qd-fixture-1",
+        "title": "帮我装个依赖",
+        "cwd": "D:/work/demo",
+        "model": "qd-demo",
+        "startedAt": 1764573600000,
+        "endedAt": 1764573603000,
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "cost": null,
+        "messageCount": 3,
+        "eventCount": 5,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call",
+          "tool_result"
+        ],
+        "toolNames": [
+          "Bash",
+          "Bash"
+        ]
+      }
+    },
+    "workbuddy/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": "wb-bad-1",
+        "title": "<fallback>",
+        "cwd": "D:/work/demo",
+        "model": null,
+        "startedAt": 1764650000000,
+        "endedAt": 1764650008000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 1,
+        "eventCount": 2,
+        "eventTypes": [
+          "message",
+          "tool_call"
+        ],
+        "toolNames": [
+          "tool"
+        ]
+      }
+    },
+    "workbuddy/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "wb-fixture-1",
+        "title": "装依赖",
+        "cwd": "D:/work/demo",
+        "model": "wb-demo",
+        "startedAt": 1764573600000,
+        "endedAt": 1764573604000,
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "cost": null,
+        "messageCount": 3,
+        "eventCount": 5,
+        "eventTypes": [
+          "message",
+          "message",
+          "reasoning",
+          "tool_call",
+          "tool_result"
+        ],
+        "toolNames": [
+          "Bash",
+          "Bash"
+        ]
+      }
+    },
+    "zcode/malformed.json": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-row"
+      ],
+      "session": {
+        "sourceId": "zc-bad-1",
+        "title": "<fallback>",
+        "cwd": null,
+        "model": null,
+        "startedAt": 1764650000000,
+        "endedAt": 1764650060000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": 0,
+        "messageCount": 1,
+        "eventCount": 1,
+        "eventTypes": [
+          "message"
+        ],
+        "toolNames": []
+      }
+    },
+    "zcode/normal.json": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "zc-fixture-1",
+        "title": "示例会话",
+        "cwd": "D:/work/demo",
+        "model": "demo/zc-demo",
+        "startedAt": 1764573600000,
+        "endedAt": 1764573660000,
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "cost": 0,
+        "messageCount": 3,
+        "eventCount": 5,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call",
+          "tool_result"
+        ],
+        "toolNames": [
+          "read",
+          "read"
+        ]
+      }
+    }
+  }
+}

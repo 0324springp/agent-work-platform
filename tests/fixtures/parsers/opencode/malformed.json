@@ -1,0 +1,52 @@
+{
+  "sessions": [
+    {
+      "id": "oc-bad-1",
+      "directory": null,
+      "title": null,
+      "model": "not-json-at-all",
+      "cost": null,
+      "tokens_input": null,
+      "tokens_output": null,
+      "time_created": 1764650000000,
+      "time_updated": 1764650060000
+    }
+  ],
+  "messages": [
+    {
+      "sessionId": "oc-bad-1",
+      "type": "user",
+      "seq": 1,
+      "time_created": 1764650001000,
+      "data": "{\"text\":\"坏掉的 JSON"
+    },
+    {
+      "sessionId": "oc-bad-1",
+      "type": "assistant",
+      "seq": 2,
+      "time_created": 1764650002000,
+      "data": "{\"content\":\"不是数组\"}"
+    },
+    {
+      "sessionId": "oc-bad-1",
+      "type": "system",
+      "seq": 3,
+      "time_created": 1764650003000,
+      "data": "{\"content\":[]}"
+    },
+    {
+      "sessionId": "oc-bad-1",
+      "type": "assistant",
+      "seq": 4,
+      "time_created": 1764650004000,
+      "data": "{\"content\":[{\"type\":\"tool\",\"name\":\"read\",\"state\":{\"input\":\"不是对象\",\"content\":42}}]}"
+    },
+    {
+      "sessionId": "oc-bad-1",
+      "type": "user",
+      "seq": 5,
+      "time_created": 1764650005000,
+      "data": "{\"text\":\"坏行之后的好行\"}"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{"type":"session-meta","sessionId":"wb-fixture-1","timestamp":1764573600000,"cwd":"D:/work/demo"}
+{"type":"ai-title","aiTitle":"装依赖","timestamp":1764573600100}
+{"type":"message","role":"user","timestamp":1764573601000,"content":[{"type":"text","text":"<user_query>帮我装个依赖</user_query>"}]}
+{"type":"message","role":"assistant","timestamp":1764573602000,"content":[{"type":"text","text":"好的"}],"providerData":{"model":"wb-demo","rawUsage":{"prompt_tokens":100,"completion_tokens":20}}}
+{"type":"reasoning","timestamp":1764573602500,"rawContent":[{"thinking":"先看包管理器"}]}
+{"type":"function_call","timestamp":1764573603000,"name":"Bash","arguments":"{\"command\":\"npm i left-pad\"}"}
+{"type":"function_call_result","timestamp":1764573604000,"name":"Bash","output":{"type":"text","text":"added 1 package"}}

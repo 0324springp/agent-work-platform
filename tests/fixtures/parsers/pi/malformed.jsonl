@@ -1,0 +1,7 @@
+{"type":"session","id":"pi-bad-1","timestamp":"2026-12-03T16:00:00.000Z","cwd":"D:/work/demo"}
+{"type":"message","timestamp":"2026-12-03T16:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"半截的内容
+{"type":"message","timestamp":"2026-12-03T16:00:02.000Z","message":{"role":"user","content":"content 是字符串"}}
+{"type":"message","timestamp":"2026-12-03T16:00:03.000Z","message":{"role":"unknown-role","content":[{"type":"text","text":"未知角色"}]}}
+{"type":"message","timestamp":"not-a-date","message":{"role":"assistant","content":[{"type":"toolCall","name":"x","arguments":"not-an-object"}]}}
+{"type":"model_change","timestamp":"2026-12-03T16:00:05.000Z","modelId":123}
+{"type":"message","timestamp":"2026-12-03T16:00:06.000Z","message":{"role":"assistant","content":[{"type":"text","text":"深层嵌套"}],"extra":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

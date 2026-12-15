@@ -1,0 +1,9 @@
+{"type":"session-meta","sessionId":"wb-bad-1","timestamp":1764650000000,"cwd":"D:/work/demo"}
+{"type":"message","role":"user","timestamp":1764650001000,"content":[{"type":"text","text":"半截的内容
+{"type":"message","role":"user","timestamp":1764650002000,"content":"content 是字符串"}
+{"type":"message","role":"robot","timestamp":1764650003000,"content":[{"type":"text","text":"未知角色"}]}
+{"type":"message","role":"assistant","timestamp":1764650004000,"content":[{"text":"缺少 type 字段"}],"providerData":{"rawUsage":{"prompt_tokens":"many"}}}
+{"type":"function_call","timestamp":"not-a-number","name":null,"arguments":{"not":"a-string"}}
+{"type":"function_call_result","timestamp":1764650006000,"name":"Bash","output":"output 是字符串"}
+{"type":"reasoning","timestamp":1764650007000,"rawContent":"不是数组"}
+{"type":"ai-title","timestamp":1764650008000,"aiTitle":42,"extra":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

@@ -1,0 +1,31 @@
+{
+  "sessions": [
+    {
+      "id": "oc-fixture-1",
+      "directory": "D:/work/demo",
+      "title": "示例会话",
+      "model": "{\"id\":\"demo-model\",\"providerID\":\"demo\"}",
+      "cost": 0.0123,
+      "tokens_input": 1200,
+      "tokens_output": 340,
+      "time_created": 1764573600000,
+      "time_updated": 1764573660000
+    }
+  ],
+  "messages": [
+    {
+      "sessionId": "oc-fixture-1",
+      "type": "user",
+      "seq": 1,
+      "time_created": 1764573601000,
+      "data": "{\"text\":\"帮我看看这个仓库\"}"
+    },
+    {
+      "sessionId": "oc-fixture-1",
+      "type": "assistant",
+      "seq": 2,
+      "time_created": 1764573602000,
+      "data": "{\"content\":[{\"type\":\"text\",\"text\":\"好的\"},{\"type\":\"reasoning\",\"text\":\"先看目录\"},{\"type\":\"tool\",\"name\":\"read\",\"state\":{\"input\":{\"path\":\"a.ts\"},\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}]}"
+    }
+  ]
+}

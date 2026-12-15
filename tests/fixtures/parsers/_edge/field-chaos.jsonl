@@ -1,0 +1,6 @@
+{"type":"session","id":"edge-chaos","timestamp":"2026-12-04T10:00:00.000Z","cwd":"D:/work/demo"}
+{"type":"message","timestamp":{"nested":true},"message":{"role":42,"content":[]},"extra":{"a":{"b":{"c":[1,2,3]}}}}
+{"type":"message"}
+{"type":"message","timestamp":-1,"message":{"role":"user","content":"负数时间戳"}}
+{"type":"message","timestamp":99999999999999,"message":{"role":"user","content":"超大时间戳"}}
+{"type":"message","timestamp":"2026-12-04T10:00:05.000Z","cwd":"D:\\work\\de<mo>?|*.:.txt","message":{"role":"user","content":"非法路径字符"}}

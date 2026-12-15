@@ -1,0 +1,7 @@
+{"sessionId":"gm-bad-1","projectHash":"proj-1","startTime":"2026-12-03T12:00:00.000Z","kind":"main"}
+{"id":"m1","timestamp":"2026-12-03T12:00:00.100Z","type":"user","content":[{"text":"半截的内容
+{"id":"m2","timestamp":"2026-12-03T12:00:01.000Z","type":"user","content":"content 字段是字符串"}
+{"id":"m3","timestamp":"2026-12-03T12:00:02.000Z","type":"user","content":[{"text":42},{"noType":true}]}
+{"id":"m4","timestamp":"not-a-date","type":"gemini","content":"坏时间戳","tokens":{"input":"many","output":null}}
+{"id":"m5","timestamp":"2026-12-03T12:00:04.000Z","type":"gemini","content":"多层嵌套","thoughts":"not-an-array","blob":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+{"id":"m6","timestamp":"2026-12-03T12:00:05.000Z","type":"user","content":[{"text":"<session_context>\n- **Workspace Directories:**\n  - D:\\work\\de<mo>?|*.:.txt\n</session_context>"}]}

@@ -1,0 +1,9 @@
+{"type":"session.start","data":{"sessionId":"cp-fixture-1","version":1,"producer":"copilot-agent","copilotVersion":"1.0.118","startTime":"2026-12-02T13:31:09.125Z","context":{"cwd":"D:/work/demo","gitRoot":"D:/work/demo","branch":"main"}},"id":"e1","timestamp":"2026-12-02T13:31:09.359Z"}
+{"type":"session.model_change","data":{"previousModel":"auto","newModel":"auto"},"id":"e2","timestamp":"2026-12-02T13:31:16.270Z"}
+{"type":"session.auto_mode_resolved","data":{"chosenModel":"mai-code-2-flash","autoTier":"balance"},"id":"e3","timestamp":"2026-12-02T13:33:05.956Z"}
+{"type":"user.message","data":{"content":"你好","hasSubmittedTask":true},"id":"e4","timestamp":"2026-12-02T13:33:06.067Z"}
+{"type":"system.message","data":{"role":"system","content":"You are the GitHub Copilot CLI."},"id":"e5","timestamp":"2026-12-02T13:33:06.080Z"}
+{"type":"assistant.message","data":{"messageId":"m1","model":"mai-code-2-flash","content":"你好，有什么可以帮你？","toolRequests":[],"outputTokens":11},"id":"e6","timestamp":"2026-12-02T13:34:01.700Z"}
+{"type":"session.usage_record","data":{"usage":{"model":"mai-code-2-flash","inputTokens":19858,"outputTokens":11,"cacheReadTokens":1536}},"id":"e7","timestamp":"2026-12-02T13:34:01.750Z"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"e8","timestamp":"2026-12-02T13:34:01.783Z"}
+{"type":"assistant.message","data":{"phase":"tool_use","content":"","toolRequests":[{"toolCallId":"t1","toolName":"powershell","arguments":{"command":"Get-ChildItem"}}]},"id":"e9","timestamp":"2026-12-02T13:34:02.000Z"}
