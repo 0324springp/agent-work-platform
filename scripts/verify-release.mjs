@@ -38,6 +38,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readProductName } from './lib/product-name.mjs'
 import { readPeInfo, readSignatureStatus } from './lib/signature-status.mjs'
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -111,17 +112,7 @@ const signaturePolicy = (
 const allowUnsigned = signaturePolicy === 'optional' || process.env.AWP_ALLOW_UNSIGNED === '1'
 
 /** 产品名以 electron-builder 配置为准，解析不到时回落到仓库里的默认值 */
-function readProductName() {
-  if (args.product) return args.product
-  const builderConfig = join(root, 'apps', 'desktop', 'electron-builder.yml')
-  if (existsSync(builderConfig)) {
-    const matched = readFileSync(builderConfig, 'utf8').match(/^productName:\s*(.+)$/m)
-    if (matched) return matched[1].trim().replace(/^['"]|['"]$/g, '')
-  }
-  return 'AgentWorkPlatform'
-}
-
-const product = readProductName()
+const product = args.product || readProductName(root)
 const installerName = `${product} Setup ${expectedVersion}.exe`
 const installer = join(releaseDir, installerName)
 const checksumFile = join(releaseDir, `${installerName}.sha256`)

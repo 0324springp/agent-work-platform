@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readProductName } from './lib/product-name.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -47,16 +48,7 @@ const args = parseArgs(process.argv.slice(2))
 const releaseDir = resolve(root, args.releasedir || process.env.AWP_RELEASE_DIR || 'release')
 const version = args.version || process.env.AWP_RELEASE_VERSION || pkg.version
 
-function readProductName() {
-  const builderConfig = join(root, 'apps', 'desktop', 'electron-builder.yml')
-  if (existsSync(builderConfig)) {
-    const matched = readFileSync(builderConfig, 'utf8').match(/^productName:\s*(.+)$/m)
-    if (matched) return matched[1].trim().replace(/^['"]|['"]$/g, '')
-  }
-  return 'AgentWorkPlatform'
-}
-
-const product = readProductName()
+const product = readProductName(root)
 const installerName = `${product} Setup ${version}.exe`
 const installer = join(releaseDir, installerName)
 

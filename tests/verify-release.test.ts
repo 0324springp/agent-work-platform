@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { readProductName } from '../scripts/lib/product-name.mjs'
 
 /**
  * 发布产物自检脚本（scripts/verify-release.mjs）的行为约定。
@@ -269,5 +270,37 @@ test('产物含内嵌签名但校验器不可用时，不能当成未签名放�
     assert.match(result.stdout, /签名/)
   } finally {
     rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+/**
+ * 产品名取自 electron-builder 的现行配置：配置从 yml 迁到 config.mjs 之后，
+ * 解析不能再指向已删除的 yml（否则会静默回落到默认名，按旧名字去找产物）。
+ */
+test('产品名按 electron-builder 现行配置解析（config.mjs 优先于已删除的 yml）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'awp-product-'))
+  try {
+    const desktop = join(dir, 'apps', 'desktop')
+    mkdirSync(desktop, { recursive: true })
+    writeFileSync(
+      join(desktop, 'electron-builder.config.mjs'),
+      "export default {\n  productName: 'FromMjs',\n}\n",
+      'utf8'
+    )
+    writeFileSync(join(desktop, 'electron-builder.yml'), 'productName: FromYml\n', 'utf8')
+    assert.equal(readProductName(dir), 'FromMjs')
+
+    // 只剩旧 yml 时仍能解析（向后兼容）
+    rmSync(join(desktop, 'electron-builder.config.mjs'))
+    assert.equal(readProductName(dir), 'FromYml')
+
+    // 两种都没有才回落到默认名
+    rmSync(join(desktop, 'electron-builder.yml'))
+    assert.equal(readProductName(dir), 'AgentWorkPlatform')
+
+    // 仓库里的现行配置解析出的名字，就是安装包文件名里用的那个
+    assert.equal(readProductName(root), product)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
