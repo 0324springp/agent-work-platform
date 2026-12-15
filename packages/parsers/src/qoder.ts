@@ -2,10 +2,10 @@ import type { EventType } from '@awp/core'
 import {
   cleanText,
   countMessages,
+  createEventSink,
   makeTitle,
   resequence,
   toTimestamp,
-  type ParsedEvent,
   type ParsedSession,
   type ParsedRole,
   type SessionParser
@@ -85,8 +85,9 @@ export const qoderParser: SessionParser = {
     return 0
   },
 
-  parse({ text, agentId, sourcePath }) {
-    const events: ParsedEvent[] = []
+  parse({ text, agentId, sourcePath, onIssue, maxEvents }) {
+    const sink = createEventSink({ maxEvents, onIssue })
+    const events = sink.events
     // 子代理文件与主会话共享 sessionId，必须用文件名区分，否则会互相覆盖
     const subagentMatch = /[\\/]subagents[\\/]([^\\/]+)\.jsonl$/i.exec(sourcePath)
     const subagentKey = subagentMatch?.[1] ?? null
@@ -109,15 +110,22 @@ export const qoderParser: SessionParser = {
       extra?: { toolName?: string; payloadRaw?: unknown }
     ): void => {
       if (!content.trim() && type !== 'tool_call') return
-      events.push({ seq: 0, ts, type, role, text: content, ...extra })
+      sink.push({ seq: 0, ts, type, role, text: content, ...extra })
     }
 
-    for (const raw of text.split(/\r?\n/)) {
+    const lines = text.split(/\r?\n/)
+    for (let index = 0; index < lines.length; index += 1) {
+      const raw = lines[index]
       if (!raw.trim()) continue
       let line: QoderLine
       try {
         line = JSON.parse(raw) as QoderLine
       } catch {
+        onIssue?.({
+          kind: 'malformed-line',
+          line: index + 1,
+          message: '这一行不是合法 JSON，已跳过'
+        })
         continue
       }
       const ts = toTimestamp(line.timestamp) ?? lastTs

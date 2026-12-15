@@ -4,13 +4,14 @@ import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type {
+  ArchiveFileError,
   ArchiveSourceKind,
   ArchiveStatus,
   ArchivedEvent,
   ArchivedSession
 } from '@awp/core'
 import { IPC } from '@awp/core'
-import { getParser } from '@awp/parsers'
+import { DEFAULT_PARSE_LIMITS, getParser, parseFile, toRawPayload } from '@awp/parsers'
 import { createLogger } from '../logger'
 import {
   getArchivedSourceState,
@@ -23,8 +24,8 @@ import {
 import { ensureWorkspaceByPath, getSetting, setSetting } from '../db/repositories'
 import { autoLinkSessions } from '../history/service'
 import { importAllArchiveChanges, importArchiveChanges } from '../changes/archive'
-import { discoverArchiveSources, archiveWatchRoots, MAX_SOURCE_BYTES } from './sources'
-import { importOpenCodeDb } from './opencode'
+import { discoverArchiveSources, archiveWatchRoots } from './sources'
+import { importOpenCodeDb, type ArchiveImportErrorReporter } from './opencode'
 import { importZCodeDb } from './zcode'
 import { decompressZstdFrames, looksLikeZstd } from './zstd'
 
@@ -33,7 +34,12 @@ const log = createLogger('archive')
 /** 需要直接读 SQLite 的 Agent 适配器（parserId → 导入函数） */
 const SQLITE_IMPORTERS: Record<
   string,
-  (dbPath: string, dbStat: { mtime: number; size: number }) => Promise<number>
+  (
+    dbPath: string,
+    dbStat: { mtime: number; size: number },
+    now: number,
+    onError?: ArchiveImportErrorReporter
+  ) => Promise<number>
 > = {
   opencode: importOpenCodeDb,
   zcode: importZCodeDb
@@ -60,7 +66,44 @@ let status: ArchiveStatus = {
   failed: 0,
   currentSource: null,
   lastImportAt: null,
-  lastError: null
+  lastError: null,
+  errors: []
+}
+
+/** 状态里最多保留多少条文件级失败明细（超出丢最旧的） */
+const MAX_FILE_ERRORS = 50
+
+/**
+ * 记录一次**文件级失败**。
+ *
+ * 文件级失败的含义：这个文件没读出来（太大 / 畸形 / 解压失败 / 解析器崩了），
+ * 但**不影响整个导入任务**——其它 Agent、其它会话照常导入。
+ * 与之相对的是「任务级失败」：扫描目录都打不开那种，整次导入作废（见 runArchiveImport 的外层 catch）。
+ */
+function recordFileError(error: {
+  agentId: string
+  parserId: string | null
+  sourcePath: string
+  kind: string
+  message: string
+  line: number | null
+}): void {
+  const entry: ArchiveFileError = {
+    ...error,
+    fileName: basename(error.sourcePath),
+    at: Date.now()
+  }
+  status.errors.push(entry)
+  if (status.errors.length > MAX_FILE_ERRORS) status.errors.shift()
+  status.lastError = `${entry.agentId} · ${entry.fileName}：${entry.message}`
+  log.warn('归档文件级失败', {
+    agent: entry.agentId,
+    parser: entry.parserId,
+    file: entry.sourcePath,
+    kind: entry.kind,
+    line: entry.line,
+    message: entry.message
+  })
 }
 
 let watchers: FSWatcher[] = []
@@ -97,15 +140,8 @@ function fallbackId(agentId: string, sourcePath: string): string {
   return `${agentId}:${digest}`
 }
 
-function payloadToRaw(value: unknown): string | null {
-  if (value === undefined || value === null) return null
-  try {
-    const text = typeof value === 'string' ? value : JSON.stringify(value)
-    return text.length > 20_000 ? `${text.slice(0, 20_000)}…` : text
-  } catch {
-    return null
-  }
-}
+/** 原始载荷入库前的统一序列化（与各 SQLite 导入器共用同一份实现） */
+const payloadToRaw = toRawPayload
 
 async function importOne(
   source: {
@@ -115,17 +151,29 @@ async function importOne(
     kind: 'file' | 'sqlite-db'
   },
   force: boolean
-): Promise<'imported' | 'skipped'> {
+): Promise<'imported' | 'skipped' | 'failed'> {
   if (source.kind === 'sqlite-db') return 'skipped'
   const info = await stat(source.path)
   const previous = getArchivedSourceState(source.path)
   if (!force && previous && previous.mtime === info.mtimeMs && previous.bytes === info.size) {
     return 'skipped'
   }
-  if (info.size > MAX_SOURCE_BYTES) return 'skipped'
 
   const parser = getParser(source.parserId)
   if (!parser) return 'skipped'
+
+  // 文件级护栏：超大的文件连读都不读，避免把内存吃满
+  if (info.size > DEFAULT_PARSE_LIMITS.maxFileBytes) {
+    recordFileError({
+      agentId: source.agentId,
+      parserId: source.parserId,
+      sourcePath: source.path,
+      kind: 'too-large',
+      message: `文件体积 ${info.size} 字节超过上限 ${DEFAULT_PARSE_LIMITS.maxFileBytes} 字节，已跳过`,
+      line: null
+    })
+    return 'failed'
+  }
 
   const buffer = await readFile(source.path)
   const kind = sourceKindOf(source.path, buffer)
@@ -133,13 +181,61 @@ async function importOne(
 
   let text: string
   if (kind === 'jsonl-zstd') {
-    text = decompressZstdFrames(buffer)
+    try {
+      text = decompressZstdFrames(buffer)
+    } catch (error) {
+      recordFileError({
+        agentId: source.agentId,
+        parserId: source.parserId,
+        sourcePath: source.path,
+        kind: 'zstd-decompress-failed',
+        message: `zstd 解压失败：${String(error)}`,
+        line: null
+      })
+      return 'failed'
+    }
   } else {
     text = buffer.toString('utf8')
   }
 
-  const parsed = parser.parse({ text, sourcePath: source.path, agentId: source.agentId })
-  if (!parsed) return 'skipped'
+  // 统一解析边界：单文件失败不致命，错误能定位到 Agent / 文件 / 行
+  const outcome = parseFile(
+    parser,
+    { text, sourcePath: source.path, agentId: source.agentId },
+    { bytes: buffer.byteLength }
+  )
+  for (const issue of outcome.issues) {
+    log.debug('归档解析告警', {
+      agent: source.agentId,
+      file: source.path,
+      kind: issue.kind,
+      line: issue.line,
+      message: issue.message
+    })
+  }
+  if (!outcome.ok) {
+    const failure = outcome.failure!
+    // 空文件 / 不是这个 Agent 的格式：正常跳过，不算失败
+    if (failure.kind === 'empty' || failure.kind === 'no-session') {
+      log.debug('归档源文件无内容，已跳过', {
+        agent: source.agentId,
+        file: source.path,
+        kind: failure.kind
+      })
+      return 'skipped'
+    }
+    recordFileError({
+      agentId: source.agentId,
+      parserId: source.parserId,
+      sourcePath: source.path,
+      kind: failure.kind,
+      message: failure.message,
+      line: failure.line
+    })
+    return 'failed'
+  }
+
+  const parsed = outcome.session!
 
   const now = Date.now()
   const id = parsed.sourceId
@@ -208,7 +304,8 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
     skipped: 0,
     failed: 0,
     currentSource: null,
-    lastError: null
+    lastError: null,
+    errors: []
   }
   emitProgress()
   const startedAt = Date.now()
@@ -232,23 +329,42 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
             if (!force && getSetting(markerKey) === marker) {
               status.skipped += 1
             } else {
-              const count = await importer(source.path, {
-                mtime: info.mtimeMs,
-                size: info.size
-              })
-              status.imported += Math.max(1, count)
-              setSetting(markerKey, marker)
+              const errorsBefore = status.errors.length
+              const count = await importer(
+                source.path,
+                { mtime: info.mtimeMs, size: info.size },
+                Date.now(),
+                recordFileError
+              )
+              if (count > 0) {
+                status.imported += count
+                setSetting(markerKey, marker)
+              } else if (status.errors.length > errorsBefore) {
+                // 这个 Agent 的库读不出内容：文件级失败，别的 Agent 照常导入
+                status.failed += 1
+              } else {
+                status.skipped += 1
+                setSetting(markerKey, marker)
+              }
             }
           }
         } else {
           const result = await importOne(source, force)
           if (result === 'imported') status.imported += 1
+          else if (result === 'failed') status.failed += 1
           else status.skipped += 1
         }
       } catch (error) {
+        // 兜底：走到这里说明是**文件级失败**——这个源处理不了，跳过它继续下一个
         status.failed += 1
-        status.lastError = `${basename(source.path)}: ${String(error)}`
-        log.warn('导入归档失败', { source: source.path, error: String(error) })
+        recordFileError({
+          agentId: source.agentId,
+          parserId: source.parserId,
+          sourcePath: source.path,
+          kind: 'import-failed',
+          message: String(error),
+          line: null
+        })
       }
       if (status.scanned % 5 === 0) emitProgress()
       await sleepTick()
@@ -299,6 +415,8 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
       ms: Date.now() - startedAt
     })
   } catch (error) {
+    // 任务级失败：扫描本身出了问题（目录读不了、设置读写不了），整次导入作废。
+    // 这是与「文件级失败」的分界——文件级失败只跳过一个文件，这里是整次任务失败。
     status.lastError = String(error)
     log.error('归档扫描失败', { error: String(error) })
   } finally {

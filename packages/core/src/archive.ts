@@ -126,6 +126,31 @@ export interface ArchiveStats {
   lastImportAt: number | null
 }
 
+/**
+ * 文件级失败：单个源文件没读出来，不影响整个导入任务。
+ *
+ * 与「任务级失败」的区别：任务级失败会让整次导入作废（比如扫描目录都打不开），
+ * 文件级失败只是这一个文件被跳过，别的 Agent / 别的会话照常导入。
+ */
+export interface ArchiveFileError {
+  /** 出错的 Agent（如 claude-code / opencode） */
+  agentId: string
+  /** 使用的 parser；SQLite 特例也可能为空 */
+  parserId: string | null
+  /** 出错文件的完整路径 */
+  sourcePath: string
+  /** 出错文件名（便于一眼看到） */
+  fileName: string
+  /** 失败类别：too-large / empty / timeout / crash / malformed / zstd-decompress-failed … */
+  kind: string
+  /** 人话描述 */
+  message: string
+  /** 定位到的行号；定位不到为 null */
+  line: number | null
+  /** 发生时间（epoch ms） */
+  at: number
+}
+
 /** 导入任务状态，同时用于 IPC 查询与进度事件 */
 export interface ArchiveStatus {
   running: boolean
@@ -136,4 +161,6 @@ export interface ArchiveStatus {
   currentSource: string | null
   lastImportAt: number | null
   lastError: string | null
+  /** 本次运行的文件级失败明细（最多保留最近若干条） */
+  errors: ArchiveFileError[]
 }

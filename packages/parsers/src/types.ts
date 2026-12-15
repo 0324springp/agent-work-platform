@@ -29,10 +29,26 @@ export interface ParsedSession {
   events: ParsedEvent[]
 }
 
+/**
+ * 解析过程中的结构化问题。
+ *
+ * 解析器只负责「哪一行有问题」，归纳与上报由边界层（safe.ts）统一做。
+ * line 从 1 起；文件级问题用 null。
+ */
+export interface ParserIssue {
+  kind: 'malformed-line' | 'invalid-structure' | 'event-cap'
+  line: number | null
+  message: string
+}
+
 export interface ParseInput {
   text: string
   sourcePath: string
   agentId: string
+  /** 可选：把「哪一行解析不了」报给边界层（由 safe.ts 注入） */
+  onIssue?: (issue: ParserIssue) => void
+  /** 可选：单个会话的事件数上限（由 safe.ts 注入） */
+  maxEvents?: number
 }
 
 /** 会话文件 → 统一事件。嗅探器只负责判断格式归属。 */
@@ -80,6 +96,49 @@ export function makeTitle(candidates: Array<string | null | undefined>, fallback
 
 export function countMessages(events: ParsedEvent[]): number {
   return events.filter((event) => event.type === 'message' || event.type === 'reasoning').length
+}
+
+/**
+ * 事件收集器：统一做「空内容过滤」之外的公共约束。
+ *
+ * 事件数上限是解析期的内存护栏——单文件最多产出的事件数有界，
+ * 畸形文件（几十万行重复内容）才不会把内存吃穿。
+ */
+export function createEventSink(options: {
+  maxEvents?: number
+  onIssue?: (issue: ParserIssue) => void
+}): { events: ParsedEvent[]; push: (event: ParsedEvent) => void } {
+  const events: ParsedEvent[] = []
+  let capped = false
+  return {
+    events,
+    push(event: ParsedEvent): void {
+      const max = options.maxEvents
+      if (max !== undefined && max >= 0 && events.length >= max) {
+        if (!capped) {
+          capped = true
+          options.onIssue?.({
+            kind: 'event-cap',
+            line: null,
+            message: `事件数达到上限 ${max}，后续事件被丢弃`
+          })
+        }
+        return
+      }
+      events.push(event)
+    }
+  }
+}
+
+/** 工具调用参数等原始载荷入库前的统一序列化（截断到 20 KB） */
+export function toRawPayload(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  try {
+    const text = typeof value === 'string' ? value : JSON.stringify(value)
+    return text.length > 20_000 ? `${text.slice(0, 20_000)}…` : text
+  } catch {
+    return null
+  }
 }
 
 /** 给事件补上递增 seq；解析器只负责内容 */
