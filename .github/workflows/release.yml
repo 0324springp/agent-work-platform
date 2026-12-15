@@ -120,18 +120,30 @@ jobs:
         if: env.AWP_SIGN_PFX_BASE64 != ''
         run: pnpm sign:release
 
+      # 记录签名状态——这一步只是「记录」，不是门禁。
+      # runner 上 Get-AuthenticodeSignature 可能抛错（执行策略限制、文件被占用、
+      # cmdlet 不可用），旧写法用 $ErrorActionPreference='Stop' 直接把异常抛出，
+      # 整条发版链就断在这里：包已经打好了，却因为「读不到签名状态」发不出去。
+      # 现在取不到就记 AWP_SIGNED=false 并写明「签名状态不可读」；
+      # 真正的门禁在下面的「产物自检」（pnpm verify:release），那里没签名一样会拦。
       - name: 记录签名状态
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $installer = Get-ChildItem 'release\*.exe' | Where-Object { $_.Name -notlike '*.blockmap' } | Select-Object -First 1
-          if (-not $installer) { throw '没有找到 NSIS 安装包' }
-          $sig = Get-AuthenticodeSignature -FilePath $installer.FullName
-          if ($sig.Status -eq 'Valid') {
-            "已签名：$($sig.SignerCertificate.Subject)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
-            "AWP_SIGNED=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          } else {
-            "⚠️ 本次发布未签名（Authenticode 状态：$($sig.Status)）。用户安装时会看到「未知发布者」。" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+          try {
+            $installer = Get-ChildItem 'release\*.exe' -ErrorAction Stop | Where-Object { $_.Name -notlike '*.blockmap' } | Select-Object -First 1
+            if (-not $installer) { throw '没有找到 NSIS 安装包' }
+            $sig = Get-AuthenticodeSignature -FilePath $installer.FullName -ErrorAction Stop
+            if ($sig.Status -eq 'Valid') {
+              "已签名：$($sig.SignerCertificate.Subject)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+              "AWP_SIGNED=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            } else {
+              "⚠️ 本次发布未签名（Authenticode 状态：$($sig.Status)）。用户安装时会看到「未知发布者」。" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+              "AWP_SIGNED=false" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            }
+          } catch {
+            $detail = $_.Exception.Message
+            "⚠️ 签名状态不可读：$detail。已按未签名记录（发布门禁由 pnpm verify:release 负责）。" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
             "AWP_SIGNED=false" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
 
