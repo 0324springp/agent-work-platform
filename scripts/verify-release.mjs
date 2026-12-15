@@ -22,6 +22,9 @@
  *   AWP_SIGNATURE_POLICY=required|optional  签名门禁策略，默认 required（未签名即失败）
  *   AWP_REQUIRE_SIGNATURE=0      旧开关，等价于 optional
  *   AWP_ALLOW_UNSIGNED=1         旧开关，等价于 optional：仍打印未满足项，退出码 0
+ *   AWP_SIGNATURE_PROBE=<命令>   指定用于询问操作系统签名状态的命令
+ *                              （默认依次尝试 powershell / pwsh；两者都不可用时
+ *                               按 PE 内嵌签名表判定「有没有签名」）
  *
  * 退出码（便于 CI 判定失败原因）：
  *   0 全部通过
@@ -33,12 +36,9 @@
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { execFile } from 'node:child_process'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
-
-const exec = promisify(execFile)
+import { readPeInfo, readSignatureStatus } from './lib/signature-status.mjs'
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
@@ -148,12 +148,7 @@ function sha512Base64(file) {
 
 /** 读 PE 头的机器类型：0x8664=x64 / 0x14c=x86 / 0xAA64=arm64 */
 function readPeMachine(file) {
-  const fd = readFileSync(file)
-  if (fd.length < 0x40 || fd[0] !== 0x4d || fd[1] !== 0x5a) return null
-  const peOffset = fd.readUInt32LE(0x3c)
-  if (peOffset + 6 > fd.length) return null
-  if (fd.readUInt32LE(peOffset) !== 0x00004550) return null
-  return fd.readUInt16LE(peOffset + 4)
+  return readPeInfo(file)?.machine ?? null
 }
 
 const PE_MACHINE = {
@@ -342,46 +337,34 @@ async function checkSignature() {
     record('代码签名', 'SKIP', '没有安装包，跳过')
     return
   }
-  const quoted = installer.replace(/'/g, "''")
-  const script = [
-    `$s = Get-AuthenticodeSignature -FilePath '${quoted}'`,
-    `$ts = if ($s.TimeStamperCertificate) { $s.TimeStamperCertificate.Subject } else { '' }`,
-    "($s.Status.ToString()) + '|' + ($s.SignerCertificate.Subject) + '|' + $ts"
-  ].join('; ')
-  let status
-  let subject
-  let timestamp
-  try {
-    const { stdout } = await exec(
-      'powershell',
-      ['-NoProfile', '-NonInteractive', '-Command', script],
-      { timeout: 30000, windowsHide: true }
-    )
-    const parts = stdout.trim().split('|')
-    status = parts[0] || 'Unknown'
-    subject = parts[1] || ''
-    timestamp = parts[2] || ''
-  } catch (error) {
-    record('代码签名', 'FAIL', `无法读取签名状态：${String(error).slice(0, 80)}`, 'signature')
-    return
-  }
+  // 「有没有内嵌签名」由 PE 的 Certificate Table 判定，不依赖宿主工具；
+  // 「签名是否有效」才问操作系统，校验器不可用时按前者兜底。
+  // 详见 scripts/lib/signature-status.mjs。
+  const signature = await readSignatureStatus(installer, {
+    probeCommand: process.env.AWP_SIGNATURE_PROBE
+  })
 
-  if (status === 'Valid') {
-    record('代码签名', 'PASS', `${subject || '已签名'}${timestamp ? `（时间戳 ${timestamp}）` : ''}`)
+  if (signature.status === 'Valid') {
+    record('代码签名', 'PASS', `${signature.subject || '已签名'}${signature.timestamp ? `（时间戳 ${signature.timestamp}）` : ''}`)
     return
   }
-  if (status === 'NotSigned') {
+  if (signature.status === 'NotSigned') {
+    const detail = allowUnsigned
+      ? '未签名（未满足项，已按 AWP_ALLOW_UNSIGNED=1 放行）：用户安装时仍会看到「未知发布者」'
+      : '未签名：没有有效 Authenticode 签名，用户安装时会看到「未知发布者」'
     record(
       '代码签名',
       allowUnsigned ? 'UNMET' : 'FAIL',
-      allowUnsigned
-        ? '未签名（未满足项，已按 AWP_ALLOW_UNSIGNED=1 放行）：用户安装时仍会看到「未知发布者」'
-        : '未签名：没有有效 Authenticode 签名，用户安装时会看到「未知发布者」',
+      signature.note ? `${detail}（${signature.note}）` : detail,
       'signature'
     )
     return
   }
-  record('代码签名', 'FAIL', `签名状态 ${status}${subject ? `（${subject}）` : ''}，要求 Valid`, 'signature')
+  const detail =
+    signature.source === 'os'
+      ? `签名状态 ${signature.status}${signature.subject ? `（${signature.subject}）` : ''}，要求 Valid`
+      : `签名状态无法判定：${signature.note ?? signature.status}，要求 Valid`
+  record('代码签名', 'FAIL', detail, 'signature')
 }
 
 await checkSignature()
@@ -430,7 +413,7 @@ console.log(`\n退出码 ${exitCode}（${EXIT_MEANING[exitCode]}）`)
 
 if (exitCode === EXIT.SIGNATURE) {
   console.error(
-    '签名未满足：产物未签名。\n' +
+    '签名未满足：产物未签名，或签名状态无法校验。\n' +
       '  · 要发布已签名版本：注入证书后执行 pnpm sign:release（见 CONTRIBUTING「发版流程」）。\n' +
       '  · 要明知名义下发布未签名版本：AWP_ALLOW_UNSIGNED=1 pnpm verify:release（仍会打印未满足项）。'
   )

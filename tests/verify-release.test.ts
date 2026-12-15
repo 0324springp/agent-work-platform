@@ -58,6 +58,24 @@ function writePeX64(file: string, size = 2048): void {
   }
 }
 
+/**
+ * 给 PE 造一个非空的内嵌签名表（Certificate Table），
+ * 用来模拟「产物带签名，但宿主校验器不可用」——此时不能被当成未签名放行。
+ * 数据目录第 4 项 = Certificate Table（文件偏移 + 长度）。
+ */
+function writeCertificateTable(file: string): void {
+  const peOffset = 0x80
+  const entry = peOffset + 24 + 112 + 4 * 8 // PE32+ 的数据目录从可选头 +112 开始
+  const buf = Buffer.alloc(8)
+  buf.writeUInt32LE(0x200, 0) // 签名表在文件里的偏移
+  buf.writeUInt32LE(0x200, 4) // 签名表长度：非 0 ⇒ 有内嵌签名
+  const fd = openSync(file, 'r+')
+  try {
+    writeSync(fd, buf, 0, buf.length, entry)
+  } finally {
+    closeSync(fd)
+  }
+}
 interface Fixture {
   dir: string
   installer: string
@@ -65,10 +83,12 @@ interface Fixture {
   latestYml: string
 }
 
-function createFixture(): Fixture {
+function createFixture(options: { embeddedSignature?: boolean } = {}): Fixture {
   const dir = mkdtempSync(join(tmpdir(), 'awp-verify-'))
   const installer = join(dir, installerName)
   writePeX64(installer, MIN_INSTALLER_BYTES)
+  // 内嵌签名表要写在算校验和之前：改了安装包字节，校验和与 latest.yml 才会跟着更新
+  if (options.embeddedSignature) writeCertificateTable(installer)
 
   const unpacked = join(dir, 'win-unpacked')
   const resources = join(unpacked, 'resources')
@@ -180,6 +200,73 @@ test('未签名且未放行时退出码为 5（签名未满足）', () => {
     assert.equal(result.status, 5, result.stdout + result.stderr)
     assert.match(result.stdout, /未签名/)
     assert.match(result.stderr, /签名未满足/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+/**
+ * 宿主签名校验器的两种坏法：
+ *   1. 调用失败但工具在（CI runner 上的形态：powershell 调 Get-AuthenticodeSignature 非零退出）
+ *      —— 用 node 本体冒充：它拿到 -NoProfile 这类参数必然非零退出
+ *   2. 工具压根不存在
+ * 两种情况下脚本都必须把未签名产物认成「未签名」，而不是「问不到状态」。
+ */
+const PROBE_CALL_FAILS = process.execPath
+const PROBE_MISSING = 'awp-no-such-signature-probe'
+
+test('宿主签名校验器调用失败时，未签名产物仍被判定为未签名（放行后退出码为 0）', () => {
+  const fixture = createFixture()
+  try {
+    const result = runVerify(fixture.dir, {
+      AWP_ALLOW_UNSIGNED: '1',
+      AWP_SIGNATURE_PROBE: PROBE_CALL_FAILS
+    })
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, /未签名/)
+    assert.match(result.stdout, /未满足项 1 项/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+test('宿主签名校验器调用失败时，未签名产物仍按 required 判失败（退出码 5）', () => {
+  const fixture = createFixture()
+  try {
+    const result = runVerify(fixture.dir, { AWP_SIGNATURE_PROBE: PROBE_CALL_FAILS })
+    assert.equal(result.status, 5, result.stdout + result.stderr)
+    assert.match(result.stdout, /未签名/)
+    assert.match(result.stderr, /签名未满足/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+test('宿主签名校验器不存在时，未签名产物仍被判定为未签名（放行后退出码为 0）', () => {
+  const fixture = createFixture()
+  try {
+    const result = runVerify(fixture.dir, {
+      AWP_ALLOW_UNSIGNED: '1',
+      AWP_SIGNATURE_PROBE: PROBE_MISSING
+    })
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, /未签名/)
+    assert.match(result.stdout, /未满足项 1 项/)
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true })
+  }
+})
+
+test('产物含内嵌签名但校验器不可用时，不能当成未签名放行（fail-closed）', () => {
+  const fixture = createFixture({ embeddedSignature: true })
+  try {
+    const result = runVerify(fixture.dir, {
+      AWP_ALLOW_UNSIGNED: '1',
+      AWP_SIGNATURE_PROBE: PROBE_CALL_FAILS
+    })
+    assert.equal(result.status, 5, result.stdout + result.stderr)
+    assert.doesNotMatch(result.stdout, /未签名/)
+    assert.match(result.stdout, /签名/)
   } finally {
     rmSync(fixture.dir, { recursive: true, force: true })
   }

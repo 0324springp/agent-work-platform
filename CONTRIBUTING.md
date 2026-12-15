@@ -129,6 +129,14 @@ workflow 会在 Release 说明与运行摘要里明确写出「未签名」，�
 
 这几条判定有回归测试兜着：`tests/verify-release.test.ts` 会在 `pnpm test` 里实际跑一遍产物齐全 / 缺失 / 校验和不符 / 版本不一致 / 未签名五种情况。
 
+### 签名是怎么判的
+
+- **有没有内嵌签名**：读 PE 的 Certificate Table（数据目录第 4 项）。表为空就是没签，不依赖宿主工具。
+- **签名是否有效**：才问操作系统（`Get-AuthenticodeSignature`）。宿主没有可用的 PowerShell 时（CI runner 上会踩到），
+  这一步问不到就按上一条判定签名状态，并在输出里写明「宿主签名校验器不可用」；产物确实带内嵌签名却无法确认有效性时，
+  按 fail-closed 处理（判失败，不放行）。
+- 要指定用哪个命令问操作系统：`AWP_SIGNATURE_PROBE=pwsh pnpm verify:release`。
+
 ## 动手前先读
 
 - [设计方案](docs/PLAN.md)：定位、边界、架构与数据模型
