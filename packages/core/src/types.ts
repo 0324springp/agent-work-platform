@@ -29,6 +29,51 @@ export interface AgentWindowHints {
   processNames: string[]
 }
 
+/**
+ * 安装方式（只用于展示，不决定任何自动行为）
+ *
+ * 产品硬约束：本应用**不自动下载、不自动执行任何第三方软件**，
+ * 这里只是把官方文档里的装法抄给用户看，命令由用户自己复制到终端里跑。
+ */
+export type InstallMethod = 'npm' | 'installer' | 'download' | 'unknown'
+
+/** 一条可复制的安装命令 */
+export interface AgentInstallCommand {
+  /** 这条命令做什么（中文说明） */
+  label: string
+  /** 可直接复制粘贴的一行命令 */
+  command: string
+}
+
+/**
+ * 某个 Agent 的安装指引（产品内「安装指引」页的数据来源）。
+ *
+ * 内容以官方文档为准；核对不到时只给官方链接并把 verified 标成 false，
+ * 界面必须把「未验证」显示出来，不能把没核对过的命令当成事实给用户。
+ */
+export interface AgentInstallGuide {
+  /** 对应的 Agent id */
+  agentId: string
+  /** 官方安装 / 下载说明页；找不到可靠官方页时为 null */
+  officialUrl: string | null
+  /** 官方页面标题或站点名 */
+  officialUrlLabel?: string
+  /** 安装方式 */
+  method: InstallMethod
+  /** 可复制的安装命令；空数组表示命令未核对过 */
+  commands: AgentInstallCommand[]
+  /** npm 全局包名（官方文档明确是 npm 安装时才有） */
+  npmPackage?: string
+  /** 是否已按官方文档核对过命令与链接 */
+  verified: boolean
+  /** 核对日期（YYYY-MM-DD），verified 为 true 时必填 */
+  verifiedAt?: string
+  /** 这条指引的出处：命令与链接是从哪个官方页面读到的（方便下一个人复核） */
+  evidence?: string
+  /** 备注：前置条件、Windows 注意事项等 */
+  notes?: string
+}
+
 export interface AgentManifest {
   id: string
   name: string
@@ -400,6 +445,24 @@ export const agentManifestSchema = z.object({
     })
     .optional(),
   description: z.string().optional()
+})
+
+export const agentInstallCommandSchema = z.object({
+  label: z.string().min(1),
+  command: z.string().min(1)
+})
+
+export const agentInstallGuideSchema = z.object({
+  agentId: z.string().min(1),
+  officialUrl: z.string().url().nullable(),
+  officialUrlLabel: z.string().optional(),
+  method: z.enum(['npm', 'installer', 'download', 'unknown']).default('unknown'),
+  commands: z.array(agentInstallCommandSchema).default([]),
+  npmPackage: z.string().optional(),
+  verified: z.boolean().default(false),
+  verifiedAt: z.string().optional(),
+  evidence: z.string().optional(),
+  notes: z.string().optional()
 })
 
 export type AgentManifestInput = z.input<typeof agentManifestSchema>

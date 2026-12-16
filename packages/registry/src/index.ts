@@ -36,3 +36,6 @@ export const AGENT_MANIFESTS: AgentManifest[] = sources.map(({ id, raw }) => par
 export function getManifest(id: string): AgentManifest | undefined {
   return AGENT_MANIFESTS.find((m) => m.id === id)
 }
+
+export * from './install-guides'
+export * from './demo'

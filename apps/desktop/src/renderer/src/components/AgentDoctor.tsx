@@ -1,5 +1,7 @@
+import { buildInstallGuideViews } from '@awp/registry'
 import { cn } from '@awp/ui'
 import { useApp } from '../store'
+import { InstallGuideList } from './InstallGuideCard'
 
 const KIND_LABEL: Record<string, string> = {
   cli: 'CLI',
@@ -15,6 +17,8 @@ const CONTROL_LABEL: Record<string, string> = {
 
 export function AgentDoctor({ onClose }: { onClose: () => void }) {
   const { agents, refreshAgents } = useApp()
+  // 只对「还没装」的 Agent 给安装办法：体检页不只探测，还要告诉人怎么装
+  const guideViews = buildInstallGuideViews(agents)
 
   return (
     <div
@@ -92,6 +96,17 @@ export function AgentDoctor({ onClose }: { onClose: () => void }) {
             </tbody>
           </table>
         </div>
+
+        {guideViews.length > 0 && (
+          <div className="border-t border-[var(--border-default)] p-3">
+            <div className="mb-1 text-[12px] text-slate-300">还没装的，怎么装？</div>
+            <div className="mb-2 text-[11px] leading-relaxed text-slate-500">
+              本应用不会自动下载、也不会自动执行任何第三方软件。下面给的是官方安装页链接与官方命令，
+              请自己看过官方说明，再复制到终端里执行。
+            </div>
+            <InstallGuideList views={guideViews} />
+          </div>
+        )}
 
         <div className="border-t border-[var(--border-default)] px-4 py-2 text-[11px] text-slate-600">
           GUI 应用（WorkBuddy / Qoder / deepseekHarness）已支持窗口托管：默认显示 DWM 缩略图（只读预览），可在窗口卡片上手动切换「嵌入窗口」直接操作原窗口（实验功能，失败会自动回退到缩略图）。CLI Agent 走内嵌终端。

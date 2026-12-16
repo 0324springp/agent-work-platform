@@ -50,7 +50,8 @@ interface AppState {
   /** 跳到历史视图并定位到某条归档会话 */
   openHistory: (archiveSessionId: string) => void
   clearHistoryTarget: () => void
-  dispatchSession: (agentId: string, workspaceId: string, prompt: string) => Promise<void>
+  /** 派发一次会话；返回是否成功拉起（首次运行向导据此决定能不能进下一步） */
+  dispatchSession: (agentId: string, workspaceId: string, prompt: string) => Promise<boolean>
   refreshAgents: () => Promise<void>
   refreshSessions: () => Promise<void>
   applySessionsChanged: (event: SessionsChangedEvent) => Promise<void>
@@ -193,8 +194,10 @@ export const useApp = create<AppState>((set, get) => ({
         activeId: session.id
       }))
       await get().refreshSessions()
+      return true
     } catch (error) {
       set({ error: String(error) })
+      return false
     }
   },
 

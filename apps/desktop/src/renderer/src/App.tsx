@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { DEFAULT_TERMINAL_PREFS } from '@awp/core'
+import { DEFAULT_TERMINAL_PREFS, shouldAutoOpenWizard } from '@awp/core'
 import { useApp } from './store'
 import { Sidebar } from './components/Sidebar'
 import { TabBar } from './components/TabBar'
@@ -14,9 +14,11 @@ import { ActivityView } from './components/ActivityView'
 import { ReviewView } from './components/ReviewView'
 import { QuickDispatch } from './components/QuickDispatch'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { FirstRunWizard } from './components/FirstRunWizard'
+import { readOnboardingProgress } from './onboarding-storage'
 import { applyTheme, watchSystemTheme } from './theme'
 
-function EmptyState() {
+function EmptyState({ onStartGuide }: { onStartGuide: () => void }) {
   const { workspaces, agents, addWorkspace } = useApp()
   const usable = agents.filter(
     (a) => a.available && (a.control === 'pty' || a.control === 'window')
@@ -33,7 +35,9 @@ function EmptyState() {
         </h1>
         <p className="mb-6 text-[12.5px] leading-relaxed text-slate-500">
           当前可用的 CLI Agent {usable.length} 个
-          {usable.length > 0 ? `：${usable.map((a) => a.name).join(' · ')}` : '，请先安装'}
+          {usable.length > 0
+            ? `：${usable.map((a) => a.name).join(' · ')}`
+            : '，点下面的「开始首次体验」，照着官方说明装一个'}
         </p>
 
         <div className="mb-6 space-y-2 text-left">
@@ -51,15 +55,24 @@ function EmptyState() {
           ))}
         </div>
 
-        {workspaces.length === 0 && (
+        <div className="flex items-center justify-center gap-2">
+          {workspaces.length === 0 && (
+            <button
+              type="button"
+              onClick={() => void addWorkspace()}
+              className="rounded-lg bg-[var(--bg-primary)] px-5 py-2 text-[12.5px] text-white transition-colors hover:bg-[var(--bg-primary-hover)]"
+            >
+              添加工作区
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void addWorkspace()}
-            className="rounded-lg bg-[var(--bg-primary)] px-5 py-2 text-[12.5px] text-white transition-colors hover:bg-[var(--bg-primary-hover)]"
+            onClick={onStartGuide}
+            className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-5 py-2 text-[12.5px] text-slate-300 transition-colors hover:border-[var(--border-strong)]"
           >
-            添加工作区
+            开始首次体验
           </button>
-        )}
+        </div>
       </div>
     </div>
   )
@@ -115,6 +128,7 @@ export default function App() {
   const [doctor, setDoctor] = useState(false)
   const [settings, setSettings] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
+  const [wizardOpen, setWizardOpen] = useState(false)
   const [layout, setLayout] = useState<PaneLayout>(readLayout)
 
   // 宽度变化持久化；拖动过程中会频繁写入，用 localStorage 足够轻量
@@ -182,6 +196,13 @@ export default function App() {
   useEffect(() => {
     void init()
   }, [init])
+
+  // 首次运行：只在这台机器还没用过向导时自动弹一次。
+  // 用户点过「跳过」或走完一轮之后不再强推，但空状态里仍可手动重开。
+  useEffect(() => {
+    if (!loaded) return
+    if (shouldAutoOpenWizard(readOnboardingProgress())) setWizardOpen(true)
+  }, [loaded])
 
   // 「跟随系统」时实时响应系统深浅色切换
   useEffect(() => {
@@ -275,7 +296,9 @@ export default function App() {
                 <TerminalPane key={id} session={session} visible={visible} />
               )
             })}
-            {(!loaded || openIds.length === 0) && <EmptyState />}
+            {(!loaded || openIds.length === 0) && (
+              <EmptyState onStartGuide={() => setWizardOpen(true)} />
+            )}
           </div>
         </div>
         {view === 'history' && <HistoryView />}
@@ -291,6 +314,7 @@ export default function App() {
       )}
 
       {doctor && <AgentDoctor onClose={() => setDoctor(false)} />}
+      {wizardOpen && <FirstRunWizard onClose={() => setWizardOpen(false)} />}
       {settings && <SettingsPanel onClose={() => setSettings(false)} />}
       {quickOpen && <QuickDispatch onClose={() => setQuickOpen(false)} />}
       <ConfirmDialog />

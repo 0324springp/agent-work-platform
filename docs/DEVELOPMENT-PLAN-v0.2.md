@@ -237,11 +237,29 @@
 
 **目标**：装完之后，用户不用读文档就知道下一步做什么；安装 / 升级 / 卸载不出错；异常能自愈。
 
+> **落地状态（2026-12-16）**：**P2-1 已完成**（首次运行向导 + Agent 安装指引 + 最小演示能力）。
+>
+> - **首次运行向导**：`packages/core/src/onboarding.ts`（纯状态机，可单测）+ `apps/desktop/src/renderer/src/components/FirstRunWizard.tsx`（界面）。
+>   流程固定四步：**检测 → 缺什么给安装指引 → 拉起一个 Agent → 审阅一次 diff** → 完成。
+>   每一步都有明确出口；可跳过；跳过后记 `used` 标记，**不再自动强推**（空状态仍可手动重开）。
+> - **安装指引**：数据集中在 `packages/registry/src/install-guides.ts`，10 类 Agent 的**官方安装页链接 + 可复制命令逐条对着官方文档核对过**（核对日期 2026-12-16）。
+>   **不自动下载、不自动执行任何第三方软件** —— 界面只给链接与命令，由用户自己打开、自己复制。
+>   同一份指引同时出现在首次运行向导与「Agent 体检」页（`AgentDoctor.tsx`），共用组件 `InstallGuideCard.tsx`。
+> - **最小演示能力**：`packages/registry/src/demo.ts`（桩 Agent + 内置样例 diff），**不落盘真实仓库、不引入真实第三方依赖**，
+>   0 个真实 Agent 也能走完一轮 diff 审阅；演示与真实审阅共用同一个 diff 渲染组件（`DiffPatch.tsx`）。
+> - **闸门语义没动**：向导里的真实改动接受 / 回滚走既有 `changes:*` 通道与破坏性二次确认，向导不绕过能力闸门。
+> - **测试**：`tests/onboarding.test.ts`（16 条）+ `tests/install-guides.test.ts`（9 条），`pnpm test` 166 → **191 条全绿**；typecheck / build 通过。
+>
+> **P2-1 剩余范围 / 与 P2-2 的边界（本轮只做最小版本，后续范围留给维护者决策）**：
+> 本轮的演示能力只保证「用户能在向导里走完一轮」—— 演示改动是内存里的样例 diff，接受 / 回滚只改内存，
+> 不落盘、不进真实改动集合流水线；真实改动仍然走 `changes:*` 通道与二次确认。
+> **P2-2 尚未做**：示例工作区（真实目录）、演示模式接入真实会话与改动集合、演示数据生成器、演示态的持久化与清理。
+
 #### 任务清单
 
 | ID | 任务 | 落点 | 说明 |
 |---|---|---|---|
-| P2-1 | 首次运行向导 + Agent 安装指引 | `apps/desktop/src/renderer/src/components/AgentDoctor.tsx`、`App.tsx:31-42` 空状态 | 【现状】体检页只探测不安装。做法：为每个未安装 Agent 给出"官方安装页链接 + 可复制的安装命令"。**不自动下载执行第三方软件**（许可与供应链风险） |
+| P2-1 | 首次运行向导 + Agent 安装指引 | `packages/core/src/onboarding.ts`、`packages/registry/src/install-guides.ts`、`renderer/components/{FirstRunWizard,InstallGuideCard,DiffPatch}.tsx`、`AgentDoctor.tsx`、`App.tsx` 空状态 | ✅ **已完成（2026-12-16）**：向导走通「检测 → 指引 → 拉起 → 审阅一次 diff」，可跳过、不反复强推；10 类 Agent 的官方安装页链接 + 可复制命令逐条核对（数据集中在 `packages/registry/src/install-guides.ts`）。**不自动下载执行第三方软件**（许可与供应链风险） |
 | P2-2 | 示例工作区 / 演示模式 | 新增 | 让 0 依赖用户也能跑通一轮"审阅一次 diff"。【建议】备选方案：内置演示模式（桩 Agent + 假 diff），不落盘真实仓库，体积更小 |
 | P2-3 | 安装 / 升级 / 卸载回归矩阵 | `docs/RELEASE-CHECKLIST.md` §3（当前全未勾） | 4 种环境：Win10 1809 / Win11 24H2 / Win11 开 Smart App Control / 装有杀软。每种跑：安装 → 首启 → 建会话 → 覆盖升级 → 卸载 → 数据残留检查 |
 | P2-4 | bridge 协议版本协商 + 自动重连 | `apps/desktop/src/main/bridge/client.ts`、`native/agent-bridge/src/main.rs` | 【现状】`docs/TODO.md`「M3 收尾」列为未做：当前是进程级生命周期，重启后不自动重连 |
