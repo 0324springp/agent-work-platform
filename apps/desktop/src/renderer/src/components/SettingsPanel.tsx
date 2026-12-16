@@ -6,6 +6,7 @@ import {
 } from '@awp/core'
 import { cn } from '@awp/ui'
 import { useApp } from '../store'
+import { archiveSourceDirs, PRIVACY_FACTS } from './PrivacyNotice'
 
 const WEIGHTS = [300, 400, 500, 600, 700]
 
@@ -73,6 +74,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const checkForUpdate = useApp((state) => state.checkForUpdate)
   const gate = useApp((state) => state.gateSettings)
   const setGate = useApp((state) => state.setGateSettings)
+  const archiveEnabled = useApp((state) => state.archiveEnabled)
+  const setArchiveEnabled = useApp((state) => state.setArchiveEnabled)
   const diagnosticsPath = useApp((state) => state.diagnosticsPath)
   const exportDiagnostics = useApp((state) => state.exportDiagnostics)
   const revealDiagnostics = useApp((state) => state.revealDiagnostics)
@@ -93,7 +96,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between border-b border-[var(--border-default)] px-4 py-3">
           <div>
             <div className="text-[13.5px] font-medium text-slate-200">设置</div>
-            <div className="text-[11.5px] text-slate-500">外观、开机启动、自动更新与终端显示</div>
+            <div className="text-[11.5px] text-slate-500">外观、通知、隐私、安全与终端显示</div>
           </div>
           <button
             type="button"
@@ -231,6 +234,63 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                   label="自动更新"
                 />
               </div>
+            </div>
+          </Section>
+
+          <div className="flex items-center gap-2 pt-1">
+            <span className="text-[12px] font-medium text-slate-400">隐私</span>
+            <span className="h-px flex-1 bg-[var(--border-default)]" />
+            <span className="text-[11px] text-slate-600">
+              首次运行告知的完整内容，随时可改
+            </span>
+          </div>
+
+          <Section
+            title="读取本机 Agent 会话文件"
+            hint={archiveEnabled ? '已开启' : '已关闭'}
+          >
+            <div className="space-y-2">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="pr-3">
+                    <div className="text-[12.5px] text-slate-300">归档历史会话（全文搜索 / 历史回放的数据来源）</div>
+                    <div className="text-[11px] text-slate-500">
+                      {archiveEnabled
+                        ? '开启中：按下面的清单读取会话文件，解析结果只存本机'
+                        : '已关闭：不读取任何第三方会话文件，已导入的归档数据已清空'}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={archiveEnabled}
+                    onChange={(checked) => void setArchiveEnabled(checked)}
+                    label="读取本机 Agent 会话文件"
+                  />
+                </div>
+              </div>
+
+              <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+                <summary className="cursor-pointer text-[12px] text-slate-300">
+                  查看首次运行时的完整告知
+                </summary>
+                <div className="mt-2 space-y-2 text-[11.5px] leading-relaxed text-slate-400">
+                  <div>
+                    <span className="text-slate-300">读取范围：</span>
+                    <ul className="mt-1 space-y-0.5 font-mono text-[11px] text-slate-400">
+                      {archiveSourceDirs().map((item) => (
+                        <li key={item.agentId}>
+                          {item.agentId}：{item.label}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <p>{PRIVACY_FACTS.what}</p>
+                  <p>{PRIVACY_FACTS.stays}</p>
+                  <p>{PRIVACY_FACTS.network}</p>
+                  <p>{PRIVACY_FACTS.thirdParty}</p>
+                  <p>{PRIVACY_FACTS.onBehavior}</p>
+                  <p>{PRIVACY_FACTS.offBehavior}</p>
+                </div>
+              </details>
             </div>
           </Section>
 

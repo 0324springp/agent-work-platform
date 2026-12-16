@@ -79,7 +79,8 @@ import {
   removeArchivedSession,
   searchArchive
 } from './db/archive-repo'
-import { getArchiveStatus, runArchiveImport } from './archive/importer'
+import { getArchiveStatus, runArchiveImport, stopArchiveService } from './archive/importer'
+import { clearArchivedData, readArchiveEnabled, resetArchiveMarkers, writeArchiveEnabled } from './privacy'
 import { clearActivity, listActivity, recordSessionActivity } from './activity'
 import { startFileActivity, stopFileActivity } from './file-activity'
 import {
@@ -100,6 +101,7 @@ import { getDataDir, getMetaPath, getScrollbackPath, getTranscriptPath } from '.
 import { createLogger } from './logger'
 import { approveChallenge, guardChannelCall, readGateSettings, writeGateSettings } from './gate'
 import { diagnosticsDir, exportDiagnosticsBundle } from './diagnostics'
+import { archiveEnabledSchema } from '@awp/core'
 import {
   readAppearance,
   readLaunchAtLogin,
@@ -488,7 +490,13 @@ export function registerIpc(): void {
 
   handleVoid(IPC.archiveStatus, () => getArchiveStatus())
 
-  handle(IPC.archiveImport, archiveImportSchema, ({ agentId }) => runArchiveImport(agentId))
+  handle(IPC.archiveImport, archiveImportSchema, ({ agentId }) => {
+    // P2-6：归档未开启时手动导入同样拒绝（入口在历史页，常规用户很少碰，但要兜住）
+    if (!readArchiveEnabled()) {
+      throw new Error('归档未开启：请先在设置 → 隐私里开启「读取本机 Agent 会话文件」')
+    }
+    return runArchiveImport(agentId)
+  })
 
   handleVoid(IPC.archiveSessions, () => listArchivedSessions())
 
@@ -617,6 +625,20 @@ export function registerIpc(): void {
       return getUpdateState()
     }
   )
+
+  // P2-6：归档数据读取开关（首次运行告知里的选择）。
+  // 关闭时先停服务再清数据：已导入的归档会话 / 事件 / 只读 ChangeSet 全部清空。
+  handleVoid(IPC.settingsGetArchiveEnabled, () => readArchiveEnabled())
+
+  handle(IPC.settingsSetArchiveEnabled, archiveEnabledSchema, (enabled): boolean => {
+    writeArchiveEnabled(enabled)
+    if (!enabled) {
+      stopArchiveService()
+      clearArchivedData()
+      resetArchiveMarkers()
+    }
+    return enabled
+  })
 
   /* -------------------------------- security -------------------------------- */
 

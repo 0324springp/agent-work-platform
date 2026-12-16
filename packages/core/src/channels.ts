@@ -65,6 +65,8 @@ export const IPC = {
   settingsSetNotifications: 'settings:set-notifications',
   settingsGetAutoUpdate: 'settings:get-auto-update',
   settingsSetAutoUpdate: 'settings:set-auto-update',
+  settingsGetArchiveEnabled: 'settings:get-archive-enabled',
+  settingsSetArchiveEnabled: 'settings:set-archive-enabled',
 
   archiveImport: 'archive:import',
   archiveStatus: 'archive:status',

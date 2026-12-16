@@ -264,7 +264,7 @@
 | P2-3 | 安装 / 升级 / 卸载回归矩阵 | `docs/RELEASE-CHECKLIST.md` §3（当前全未勾） | 4 种环境：Win10 1809 / Win11 24H2 / Win11 开 Smart App Control / 装有杀软。每种跑：安装 → 首启 → 建会话 → 覆盖升级 → 卸载 → 数据残留检查 |
 | P2-4 | bridge 协议版本协商 + 自动重连 | `apps/desktop/src/main/bridge/client.ts`、`native/agent-bridge/src/main.rs` | 【现状】`docs/TODO.md`「M3 收尾」列为未做：当前是进程级生命周期，重启后不自动重连 |
 | P2-5 | 迁移前备份与失败回滚 | `apps/desktop/src/main/db/migrate.ts`、`migrations.ts` | 【现状】迁移自愈已有（`migrations.test.ts` 覆盖）；需补"迁移前自动备份 + 迁移失败自动回滚" |
-| P2-6 | 首次运行的隐私告知 | 设置 / 首次运行向导 | 【现状】`PRIVACY.md` 以静态文档形式披露"会读取哪些本机文件"；【建议】在首次运行时给一次显式告知与开关（本机数据处理场景下的告知义务，见 §5.6） |
+| P2-6 | 首次运行的隐私告知 | 设置 / 首次运行向导 | ✅ **已完成（2026-12-16）**：向导新增「数据与隐私」第一步（复用 `onboarding.ts` 状态机与 `awp.onboarding.v1` 持久化，`privacyDecided/privacyAccepted` 随选择落盘，点 ✕ 不算选择、未决定前每次启动都会再告知）；主进程加 `archive.enabled` 总开关（**默认关，opt-in**），关闭即停止读取第三方会话文件并清空已导入的归档数据（`apps/desktop/src/main/privacy.ts`）；告知文案的读取清单从 `AGENT_MANIFESTS` 的 `discover` 配置生成（`PrivacyNotice.tsx`），与 `PRIVACY.md` 同一套口径；设置 → 隐私 可随时回看与修改 |
 | P2-7 | 配置导出 / 导入（纯本地） | 新增 | 【建议】补"无账号无后端"的刚需：换机后不用重配工作区与偏好。纯本地 JSON，不涉及云同步 |
 
 > **【不做】P2-4 不含**：CLI 会话跨进程恢复（N10）、多开多实例（见 §3.5 推迟清单）、"自动安装第三方 Agent"。

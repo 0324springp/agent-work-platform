@@ -360,6 +360,18 @@ const REGISTRY: ChannelDefinition[] = [
     reason: '写自动更新开关',
     registered: true
   },
+  {
+    channel: IPC.settingsGetArchiveEnabled,
+    capability: 'read',
+    reason: '读归档开关（首次运行隐私告知的选择）',
+    registered: true
+  },
+  {
+    channel: IPC.settingsSetArchiveEnabled,
+    capability: 'write',
+    reason: '写归档开关；关闭会清空已导入的归档数据',
+    registered: true
+  },
 
   /* -------------------------------- archive -------------------------------- */
   {

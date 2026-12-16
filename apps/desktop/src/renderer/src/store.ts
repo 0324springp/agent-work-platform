@@ -38,6 +38,8 @@ interface AppState {
   updateState: UpdateState | null
   /** 能力闸门开关（当前生效值） */
   gateSettings: GateSettings
+  /** P2-6：归档数据读取是否开启（首次运行告知里的选择，默认关） */
+  archiveEnabled: boolean
   /** 诊断包路径（导出后回显） */
   diagnosticsPath: string | null
   /** 待用户确认的破坏性操作 */
@@ -79,6 +81,8 @@ interface AppState {
   setError: (message: string | null) => void
   refreshGateSettings: () => Promise<void>
   setGateSettings: (patch: Partial<GateSettings>) => Promise<void>
+  /** P2-6：记录归档开关选择；false 时主进程会清空已导入的归档数据 */
+  setArchiveEnabled: (enabled: boolean) => Promise<void>
   exportDiagnostics: () => Promise<void>
   revealDiagnostics: () => Promise<void>
   settleConfirmation: (approved: boolean) => void
@@ -111,6 +115,7 @@ export const useApp = create<AppState>((set, get) => ({
   notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   updateState: null,
   gateSettings: { ...DEFAULT_GATE_SETTINGS },
+  archiveEnabled: false,
   diagnosticsPath: null,
   pendingConfirmation: null,
   loaded: false,
@@ -130,7 +135,8 @@ export const useApp = create<AppState>((set, get) => ({
         appearance,
         launchAtLogin,
         notificationPrefs,
-        updateState
+        updateState,
+        archiveEnabled
       ] = await Promise.all([
         window.awp.agents.list(),
         window.awp.workspaces.list(),
@@ -139,7 +145,8 @@ export const useApp = create<AppState>((set, get) => ({
         window.awp.settings.getAppearance(),
         window.awp.settings.getLaunchAtLogin(),
         window.awp.settings.getNotifications(),
-        window.awp.settings.getAutoUpdate()
+        window.awp.settings.getAutoUpdate(),
+        window.awp.settings.getArchiveEnabled()
       ])
       const gateSettings = await window.awp.security.getSettings()
       const running = sessions.find(
@@ -156,6 +163,7 @@ export const useApp = create<AppState>((set, get) => ({
         notificationPrefs,
         updateState,
         gateSettings,
+        archiveEnabled,
         loaded: true,
         openIds: running ? [running.id] : [],
         activeId: running?.id ?? null
@@ -446,6 +454,18 @@ export const useApp = create<AppState>((set, get) => ({
       await window.awp.security.revealDiagnostics(path)
     } catch (error) {
       set({ error: String(error) })
+    }
+  },
+
+  setArchiveEnabled: async (enabled) => {
+    // 先本地生效（向导/设置页立即反馈），失败再回滚
+    const previous = get().archiveEnabled
+    set({ archiveEnabled: enabled })
+    try {
+      const saved = await window.awp.settings.setArchiveEnabled(enabled)
+      set({ archiveEnabled: saved })
+    } catch (error) {
+      set({ archiveEnabled: previous, error: String(error) })
     }
   },
 

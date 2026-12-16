@@ -42,8 +42,8 @@ for (const file of collectTsFiles(MAIN_DIR)) {
 
 test('每条 IPC 常量都登记了能力等级（新增通道漏登记会在这里失败）', () => {
   const channels = Object.values(IPC)
-  // 79 条基线 + 本轮新增的 5 条 security 通道
-  assert.equal(channels.length, 84)
+  // 79 条基线 + 5 条 security 通道 + P2-6 的 2 条归档开关通道
+  assert.equal(channels.length, 86)
   for (const channel of channels) {
     const definition = capabilityOf(channel)
     assert.ok(definition, '通道没有登记能力等级：' + channel)

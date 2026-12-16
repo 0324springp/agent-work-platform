@@ -92,6 +92,8 @@ const api: AwpApi = {
     getNotifications: () => invoke(IPC.settingsGetNotifications),
     getAutoUpdate: () => invoke(IPC.settingsGetAutoUpdate),
     setAutoUpdate: (enabled) => invoke(IPC.settingsSetAutoUpdate, enabled),
+    getArchiveEnabled: () => invoke(IPC.settingsGetArchiveEnabled),
+    setArchiveEnabled: (enabled) => invoke(IPC.settingsSetArchiveEnabled, enabled),
     setNotifications: (prefs) => invoke(IPC.settingsSetNotifications, prefs)
   },
   activity: {

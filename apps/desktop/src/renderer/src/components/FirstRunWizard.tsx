@@ -17,6 +17,7 @@ import {
   createDemoFiles
 } from '@awp/registry'
 import { cn } from '@awp/ui'
+import { archiveSourceDirs, PRIVACY_FACTS } from './PrivacyNotice'
 import { readOnboardingProgress, writeOnboardingProgress } from '../onboarding-storage'
 import { runConfirmed, useApp } from '../store'
 import { PatchLines } from './DiffPatch'
@@ -194,6 +195,46 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
   }
 
   /* --------------------------------- 各步内容 --------------------------------- */
+
+  // P2-6：隐私告知。同意 / 关闭都会把选择记进状态机（privacyDecided），
+  // 之后不再重复弹；这里只描述当前行为，不替用户做决定。
+  const sourceDirs = useMemo(() => archiveSourceDirs(), [])
+  const privacyStep = (
+    <div className='space-y-3'>
+      <div className='text-[12.5px] leading-relaxed text-slate-300'>
+        在开始之前，先讲清楚这个应用会怎么处理你电脑里的数据。
+      </div>
+
+      <div className='rounded-lg border border-[var(--border-default)] bg-[var(--bg-inset)] px-3 py-2.5'>
+        <div className='mb-1.5 text-[12px] font-medium text-slate-200'>会读取哪些本机文件</div>
+        <ul className='space-y-1 font-mono text-[11px] leading-relaxed text-slate-400'>
+          {sourceDirs.map((item) => (
+            <li key={item.agentId}>
+              <span className='text-slate-300'>{item.agentId}</span>：{item.label}
+            </li>
+          ))}
+        </ul>
+        <div className='mt-2 text-[11.5px] leading-relaxed text-slate-400'>{PRIVACY_FACTS.what}</div>
+      </div>
+
+      <div className='rounded-lg border border-[var(--border-default)] bg-[var(--bg-inset)] px-3 py-2.5'>
+        <div className='mb-1.5 text-[12px] font-medium text-slate-200'>数据会不会离开这台电脑</div>
+        <div className='text-[11.5px] leading-relaxed text-slate-400'>{PRIVACY_FACTS.stays}</div>
+        <div className='mt-1.5 text-[11.5px] leading-relaxed text-slate-400'>{PRIVACY_FACTS.network}</div>
+      </div>
+
+      <div className='rounded-lg border border-[var(--border-default)] bg-[var(--bg-inset)] px-3 py-2.5'>
+        <div className='mb-1.5 text-[12px] font-medium text-slate-200'>第三方 Agent 自己的行为</div>
+        <div className='text-[11.5px] leading-relaxed text-slate-400'>{PRIVACY_FACTS.thirdParty}</div>
+      </div>
+
+      <div className='rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5'>
+        <div className='mb-1.5 text-[12px] font-medium text-slate-200'>你来决定要不要开启</div>
+        <div className='text-[11.5px] leading-relaxed text-slate-400'>{PRIVACY_FACTS.onBehavior}</div>
+        <div className='mt-1.5 text-[11.5px] leading-relaxed text-slate-400'>{PRIVACY_FACTS.offBehavior}</div>
+      </div>
+    </div>
+  )
 
   const detectStep = (
     <div className='space-y-3'>
@@ -470,7 +511,9 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
   )
 
   const body = (
-    step === 'detect'
+    step === 'privacy'
+      ? privacyStep
+      : step === 'detect'
       ? detectStep
       : step === 'install'
         ? installStep
@@ -535,12 +578,36 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
           <button
             type='button'
             onClick={skip}
+            title={
+              step === 'privacy'
+                ? '跳过整个向导；数据读取的选择下次启动还会再问一次'
+                : undefined
+            }
             className='rounded-md px-2 py-1.5 text-[11.5px] text-slate-500 hover:bg-[var(--border-hover)] hover:text-slate-300'
           >
-            跳过（以后不再自动提示）
+            {step === 'privacy' ? '跳过向导' : '跳过（以后不再自动提示）'}
           </button>
           <div className='flex items-center gap-2'>
-            {stepIndex > 0 && (
+            {step === 'privacy' ? (
+              <>
+                <button
+                  type='button'
+                  onClick={() => dispatch({ type: 'privacy-accept' })}
+                  className='rounded-md bg-[var(--bg-primary)] px-4 py-1.5 text-[11.5px] text-white hover:bg-[var(--bg-primary-hover)]'
+                >
+                  开启归档读取
+                </button>
+                <button
+                  type='button'
+                  onClick={() => dispatch({ type: 'privacy-decline' })}
+                  className='rounded-md border border-[var(--border-default)] bg-[var(--bg-card)] px-4 py-1.5 text-[11.5px] text-slate-300 hover:border-[var(--border-strong)]'
+                >
+                  关闭，继续使用
+                </button>
+              </>
+            ) : (
+              <>
+                {stepIndex > 0 && (
               <button
                 type='button'
                 onClick={() => dispatch({ type: 'back' })}
@@ -566,6 +633,8 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
               >
                 下一步
               </button>
+            )}
+              </>
             )}
           </div>
         </div>

@@ -6,10 +6,12 @@
  *   能不能跳过、记住什么」这些规则必须能单测，所以放到 core 的纯函数里；
  * - 渲染层只负责把状态画出来、把用户动作翻译成事件。
  *
- * 产品约束（来自开发计划 P2-1）：
- * - 目标是让新用户走完「检测 → 缺什么给安装指引 → 拉起一个 Agent → 审阅一次 diff」；
+ * 产品约束（来自开发计划 P2-1 / P2-6）：
+ * - 目标是让新用户走完「隐私告知 → 检测 → 缺什么给安装指引 → 拉起一个 Agent → 审阅一次 diff」；
  * - 每一步都要有明确的下一步出口，不允许出现只有信息没有出口的页面；
- * - 向导可跳过，跳过之后不再自动强推（靠 used 标记记住）。
+ * - 向导可跳过，跳过之后不再自动强推（靠 used 标记记住）；
+ * - 隐私告知（P2-6）：用户必须在任意入口下明确表达「同意 / 拒绝」，
+ *   表达过一次就记住、不再重复弹（privacyDecided 标记，与 used 互相独立）。
  *
  * 边界：本模块**不碰能力闸门**。向导里的动作要么走既有 IPC 通道
  * （自然受闸门管辖），要么是纯本地状态变更（演示模式），不会绕过
@@ -17,10 +19,11 @@
  */
 
 /** 向导的步骤 */
-export type OnboardingStepId = 'detect' | 'install' | 'launch' | 'review' | 'done'
+export type OnboardingStepId = 'privacy' | 'detect' | 'install' | 'launch' | 'review' | 'done'
 
 /** 步骤顺序（最后一步 done 是终点） */
 export const ONBOARDING_STEP_ORDER: readonly OnboardingStepId[] = [
+  'privacy',
   'detect',
   'install',
   'launch',
@@ -38,6 +41,11 @@ export interface OnboardingStepInfo {
 
 /** 每个步骤的说明文案（界面直接用，不再另写一份） */
 export const ONBOARDING_STEPS: Record<OnboardingStepId, OnboardingStepInfo> = {
+  privacy: {
+    id: 'privacy',
+    title: '数据与隐私',
+    goal: '先讲清楚本应用会读哪些本机文件、数据会不会离开这台电脑'
+  },
   detect: {
     id: 'detect',
     title: '检测',
@@ -84,6 +92,14 @@ export interface OnboardingState {
    * 为 true 以后不再自动弹出，但空状态里仍然可以手动重开。
    */
   used: boolean
+  /**
+   * P2-6：用户是否已经对「归档读取第三方 Agent 会话文件」表达过选择。
+   * 与 used 互相独立：跳过向导也算表达过（跳过 = 不开启归档）；
+   * 而点 ✕ 关掉不算，下次启动还会再问一次。
+   */
+  privacyDecided: boolean
+  /** P2-6：用户的选择。privacyDecided 为 true 时才有意义 */
+  privacyAccepted: boolean
   /** 选了哪个真实 Agent；null 表示走演示模式 */
   selectedAgentId: string | null
   /** 是否走演示模式（桩 Agent，不落盘真实仓库） */
@@ -101,10 +117,12 @@ export interface OnboardingState {
 /** 初始状态 */
 export function createOnboardingState(now: number = Date.now()): OnboardingState {
   return {
-    step: 'detect',
+    step: 'privacy',
     completed: false,
     skipped: false,
     used: false,
+    privacyDecided: false,
+    privacyAccepted: false,
     selectedAgentId: null,
     demoMode: false,
     demoReviewedHunks: 0,
@@ -126,6 +144,10 @@ export type OnboardingEvent =
   | { type: 'next' }
   /** 上一步 */
   | { type: 'back' }
+  /** P2-6：同意开启归档（读取第三方 Agent 的会话文件） */
+  | { type: 'privacy-accept' }
+  /** P2-6：拒绝开启归档；此后不再询问，也不在向导里重复弹 */
+  | { type: 'privacy-decline' }
   /** 选一个真实 Agent */
   | { type: 'select-agent'; agentId: string }
   /** 选演示模式（桩 Agent） */
@@ -138,12 +160,15 @@ export type OnboardingEvent =
   | { type: 'acknowledge-no-changes' }
   /** 完成整轮 */
   | { type: 'finish' }
-  /** 重新开始一轮（保留 used 标记） */
+  /** 重新开始一轮（保留 used 与隐私选择标记） */
   | { type: 'restart' }
 
 /** 当前这一步能不能往前走 */
 export function canAdvance(state: OnboardingState): boolean {
   switch (state.step) {
+    case 'privacy':
+      // 必须先明确表达选择（同意或拒绝）才能继续走向导
+      return state.privacyDecided
     case 'detect':
     case 'install':
       return true
@@ -206,6 +231,12 @@ export function onboardingReducer(
       return touch({ step: prevStep })
     }
 
+    case 'privacy-accept':
+      return touch({ privacyDecided: true, privacyAccepted: true })
+
+    case 'privacy-decline':
+      return touch({ privacyDecided: true, privacyAccepted: false })
+
     case 'select-agent':
       return touch({ selectedAgentId: event.agentId, demoMode: false })
 
@@ -227,8 +258,10 @@ export function onboardingReducer(
     case 'restart':
       return {
         ...createOnboardingState(now),
-        // 重新开始不改变「用过」标记：已经跳过的人不该被重新强推
-        used: state.used
+        // 重新开始不改变「用过」与隐私选择：已经决定过的事不该被重置
+        used: state.used,
+        privacyDecided: state.privacyDecided,
+        privacyAccepted: state.privacyAccepted
       }
 
     default:
@@ -237,7 +270,7 @@ export function onboardingReducer(
 }
 
 /* ------------------------------------------------------------------ */
-/* 持久化：记住「已经用过」，别反复强推                                */
+/* 持久化：记住「已经用过」与隐私选择，别反复强推                      */
 /* ------------------------------------------------------------------ */
 
 /** localStorage 里的键名 */
@@ -250,6 +283,13 @@ export interface OnboardingProgress {
   used: boolean
   /** 上次停在哪一步（用于继续而不是重头再来） */
   step: OnboardingStepId
+  /**
+   * P2-6：是否已对归档数据读取表达过选择；旧版本记录里没有这两个字段，
+   * 缺省按「未表达」处理，下一次启动会补一次告知（不会卡住向导）。
+   */
+  privacyDecided: boolean
+  /** 表达的选择；privacyDecided 为 true 时才有意义 */
+  privacyAccepted: boolean
   updatedAt: number
 }
 
@@ -278,6 +318,8 @@ export function parseOnboardingProgress(raw: string | null | undefined): Onboard
     version: 1,
     used: record.used === true,
     step: step as OnboardingStepId,
+    privacyDecided: record.privacyDecided === true,
+    privacyAccepted: record.privacyAccepted === true,
     updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : 0
   }
 }
@@ -288,6 +330,8 @@ export function serializeOnboardingProgress(state: OnboardingState): string {
     version: 1,
     used: state.used,
     step: state.step,
+    privacyDecided: state.privacyDecided,
+    privacyAccepted: state.privacyAccepted,
     updatedAt: state.updatedAt
   }
   return JSON.stringify(progress)
@@ -296,21 +340,28 @@ export function serializeOnboardingProgress(state: OnboardingState): string {
 /**
  * 这次启动要不要自动弹向导。
  *
- * 规则：从来没有进度记录 → 弹；已经用过（完成或跳过）→ 不弹；
- * 上次开了但没走完 → 弹（这是首次体验流程的续跑，不是「强推」，
- * 因为用户明确点过「跳过」就会把 used 置为 true）。
+ * 规则：
+ * - 从来没有进度记录 → 弹（首次运行）；
+ * - P2-6：还没表达过隐私选择 → 弹（即使 used=true：用户可能在旧版本里
+ *   跳过过向导，但隐私告知不能因此被永久跳过；点 ✕ 关掉也不算表达）；
+ * - 表达过隐私选择（同意或拒绝都算）→ 不弹。拒绝过的用户不该被反复打扰；
+ * - 表达过且没用过向导 → 弹（正常首次体验流程的续跑）。
  */
 export function shouldAutoOpenWizard(progress: OnboardingProgress | null): boolean {
   if (!progress) return true
+  if (!progress.privacyDecided) return true
   return !progress.used
 }
 
 /**
  * 用持久化的进度恢复一个状态（没进度就是全新状态）。
  *
- * 只恢复「用过没有」这一条：每次打开向导都从第一步重新走一遍。
+ * 只恢复「用过没有」与隐私选择这两条：每次打开向导都从第一步重新走一遍。
  * 不恢复到中途那一步 —— 中途的步骤依赖本次的选择（选了哪个 Agent、走不走演示），
  * 那些没有落盘，恢复到中途会出现「停在这一步但前提没了」的情况。
+ *
+ * P2-6 例外：已经表达过隐私选择的用户不该再看到隐私页 ——
+ * 自动弹出（或手动重开）时直接落在隐私之后的「检测」一步。
  */
 export function restoreOnboardingState(
   progress: OnboardingProgress | null,
@@ -320,7 +371,10 @@ export function restoreOnboardingState(
   if (!progress) return base
   return {
     ...base,
+    step: progress.privacyDecided ? 'detect' : base.step,
     used: progress.used,
+    privacyDecided: progress.privacyDecided,
+    privacyAccepted: progress.privacyAccepted,
     updatedAt: progress.updatedAt || base.updatedAt
   }
 }

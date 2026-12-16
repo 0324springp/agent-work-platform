@@ -10,6 +10,7 @@ import { windowSessionManager } from './window/manager'
 import { thumbnailManager } from './window/thumbnail'
 import { embedManager } from './window/embed'
 import { startArchiveService, stopArchiveService } from './archive/importer'
+import { readArchiveEnabled } from './privacy'
 import { bridge } from './bridge/client'
 import { startMaintenance } from './maintenance'
 import { getInstallIndex, startInstallDiscovery } from './agents/install-paths'
@@ -122,14 +123,20 @@ if (!gotLock) {
     startMaintenance()
     // 自动更新：仅正式版通道启用，开发 / 预发布版本不参与（见 main/updater.ts）
     initAutoUpdater()
-    // 后台归档：不阻塞窗口显示
-    void startArchiveService()
-    // WorkBuddy 历史改动 → 只读 ChangeSet（无回滚）
-    void importWorkBuddyChanges()
-      .then((count) => {
-        if (count > 0) notifyChangesChanged()
-      })
-      .catch((error) => log.debug('WorkBuddy 改动导入失败', { error: String(error) }))
+    // P2-6：归档读取（第三方 Agent 会话文件 → 本地数据库）默认关闭，
+    // 只有用户在首次运行告知里同意过才启动；不开就不读任何第三方文件。
+    if (readArchiveEnabled()) {
+      // 后台归档：不阻塞窗口显示
+      void startArchiveService()
+      // WorkBuddy 历史改动 → 只读 ChangeSet（无回滚）
+      void importWorkBuddyChanges()
+        .then((count) => {
+          if (count > 0) notifyChangesChanged()
+        })
+        .catch((error) => log.debug('WorkBuddy 改动导入失败', { error: String(error) }))
+    } else {
+      log.info('归档未开启（用户未同意），跳过第三方会话文件读取')
+    }
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

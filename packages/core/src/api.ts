@@ -134,6 +134,10 @@ export interface AwpApi {
     setNotifications(prefs: NotificationPrefs): Promise<NotificationPrefs>
     getAutoUpdate(): Promise<UpdateState>
     setAutoUpdate(enabled: boolean): Promise<UpdateState>
+    /** P2-6：归档数据读取是否已开启（默认关） */
+    getArchiveEnabled(): Promise<boolean>
+    /** 记录首次运行告知里的选择；false 会清空已导入的归档数据 */
+    setArchiveEnabled(enabled: boolean): Promise<boolean>
   }
   activity: {
     list(): Promise<ActivityEvent[]>

@@ -33,7 +33,32 @@ GET，拉取 `latest.yml`（一个只有版本号与校验值的小文本）。�
 
 ## 会读哪些本机文件
 
-归档器会**读取**各 Agent 在本机生成的会话文件（pi / Codex / OpenCode / WorkBuddy / Qoder / dsh / ZCode），解析后存进上面那个本地数据库。它不修改这些源文件，也不把内容发送出去。
+归档器会**读取**各 Agent 在本机生成的会话文件，解析后存进上面那个本地数据库。它不修改这些源文件，也不把内容发送出去。读取范围以应用内首次运行告知展示的清单为准（`packages/registry/agents/*.json` 的 `discover` 配置，当前覆盖 pi / Codex / OpenCode / WorkBuddy / Qoder / dsh / ZCode / Claude Code / Gemini CLI / Copilot CLI 十类），典型的目录例如：
+
+| Agent | 会话文件位置 |
+|---|---|
+| Claude Code | `%USERPROFILE%\.claude\projects\` |
+| Codex CLI | `%USERPROFILE%\.codex\sessions\`、`archived_sessions\` |
+| OpenCode | `%USERPROFILE%\.local\share\opencode\opencode.db` |
+| WorkBuddy | `%USERPROFILE%\.workbuddy\projects\`（改动快照在 `changes-index\`） |
+| Qoder | `%USERPROFILE%\.qoder-cn\projects\` |
+| dsh | `%USERPROFILE%\.dsh\sessions\` |
+| ZCode | `%USERPROFILE%\.zcode\cli\db\db.sqlite` |
+| pi | `%USERPROFILE%\.pi\agent\sessions\` |
+| Gemini CLI | `%USERPROFILE%\.gemini\tmp\`、`history\` |
+| Copilot CLI | `%USERPROFILE%\.copilot\session-state\` |
+
+WorkBuddy 的历史改动快照（`changes-index\` / `changes-detail\`）会在归档开启时一并读入，转成只读的审阅条目。
+
+## 首次运行的告知与开关（默认关）
+
+首次运行时应用会弹一次**数据与隐私告知**：列出上面这张读取清单、说明数据是否离开本机、并让你选择「开启归档读取」或「关闭，继续使用」。这个选择会被记住，之后不会反复弹出；完整文案随时可以在 **设置 → 隐私** 里回看，开关也在同一处。
+
+默认状态是**关闭**：你没有明确同意之前，应用不会读取任何第三方会话文件。选择开启后，应用按清单读取并解析会话文件供历史回放与全文搜索使用。
+
+**关闭归档后的实际行为**（首次告知与设置页写的是同一套）：不再读取任何第三方会话文件；已导入的归档会话、事件与全文索引会被清空；历史页只显示本应用自己创建的会话。工作区、终端、diff 审阅、Agent 拉起不受影响。之后可以随时重新开启（开启后会重新全量扫描）。
+
+选择记录在本机（向导进度存 `localStorage` 的 `awp.onboarding.v1`，开关状态存应用数据库的 settings 表），不上传。点 ✕ 关掉向导不算做出选择——下次启动还会再问一次，直到你明确表达为止。
 
 Diff 审阅会在工作区里创建 Git 隐藏 ref（`refs/awp/sessions/*`）来记录基线，同样只在本机，不推送到任何远端。
 

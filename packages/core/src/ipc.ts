@@ -138,6 +138,9 @@ export const notificationPrefsSchema = z.object({
 /** 自动更新开关 */
 export const autoUpdateEnabledSchema = z.boolean()
 
+/** P2-6：归档数据读取开关（首次运行告知里的选择） */
+export const archiveEnabledSchema = z.boolean()
+
 export const changeSetIdSchema = z.object({ changeSetId: idSchema })
 
 export const changeRefreshSchema = z.object({

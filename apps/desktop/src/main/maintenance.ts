@@ -5,6 +5,7 @@ import { getSetting } from './db/repositories'
 import { ptyManager } from './pty/manager'
 import { pruneOrphanChangeData } from './changes/retention'
 import { importAllArchiveChanges } from './changes/archive'
+import { readArchiveEnabled } from './privacy'
 import { compactFtsIndex } from './db/fts-maintenance'
 import { createLogger } from './logger'
 
@@ -60,8 +61,9 @@ function runRetention(): void {
   })
 }
 
-/** 补扫归档会话里的文件改动：新导入的归档会话才能进审阅队列 */
+/** 补扫归档会话里的文件改动：新导入的归档会话才能进审阅队列（归档未开启时跳过） */
 function runArchiveChangeScan(): void {
+  if (!readArchiveEnabled()) return
   void importAllArchiveChanges()
     .then((count) => {
       if (count > 0) log.info('归档改动补扫完成', { count })
