@@ -31,48 +31,54 @@ GET，拉取 `latest.yml`（一个只有版本号与校验值的小文本）。�
 
 没有云端副本，也没有任何形式的统计、崩溃上报或「电话回家」。`scripts/` 里的产物自检只在本地读文件；签名脚本只在你需要签名时调用本机的 `signtool`，证书和私钥始终在你自己手上。
 
-## 会读哪些本机文件
+## 会读取哪些本机文件
 
-归档器会**读取**各 Agent 在本机生成的会话文件，解析后存进上面那个本地数据库。它不修改这些源文件，也不把内容发送出去。读取范围以应用内首次运行告知展示的清单为准（`packages/registry/agents/*.json` 的 `discover` 配置，当前覆盖 pi / Codex / OpenCode / WorkBuddy / Qoder / dsh / ZCode / Claude Code / Gemini CLI / Copilot CLI 十类），典型的目录例如：
+归档器会**读取**各 Agent 在本机生成的会话文件，解析后存进上面那个本地数据库。它不修改这些源文件，也不把内容发送出去。下面的清单与产品内首次运行告知完全一致（同一份数据源：`packages/registry/agents/*.json` 的 `discover` 配置，由 `packages/core/src/privacy.ts` 的 `archiveSourcePatterns()` 生成）：
 
-| Agent | 会话文件位置 |
+| Agent | 会话文件模式 |
 |---|---|
-| Claude Code | `%USERPROFILE%\.claude\projects\` |
-| Codex CLI | `%USERPROFILE%\.codex\sessions\`、`archived_sessions\` |
-| OpenCode | `%USERPROFILE%\.local\share\opencode\opencode.db` |
-| WorkBuddy | `%USERPROFILE%\.workbuddy\projects\`（改动快照在 `changes-index\`） |
-| Qoder | `%USERPROFILE%\.qoder-cn\projects\` |
-| dsh | `%USERPROFILE%\.dsh\sessions\` |
-| ZCode | `%USERPROFILE%\.zcode\cli\db\db.sqlite` |
-| pi | `%USERPROFILE%\.pi\agent\sessions\` |
-| Gemini CLI | `%USERPROFILE%\.gemini\tmp\`、`history\` |
-| Copilot CLI | `%USERPROFILE%\.copilot\session-state\` |
+| Claude Code CLI | `%USERPROFILE%/.claude/projects/**/*.jsonl` |
+| Codex CLI | `%USERPROFILE%/.codex/sessions/**/*.jsonl`<br>`%USERPROFILE%/.codex/archived_sessions/**/*.jsonl` |
+| Copilot CLI | `%USERPROFILE%/.copilot/session-state/*/events.jsonl` |
+| deepseekHarness | `%USERPROFILE%/.dsh/sessions/**/session*.zstd`<br>`%USERPROFILE%/.dsh/sessions/**/*.jsonl` |
+| Gemini CLI | `%USERPROFILE%/.gemini/tmp/*/chats/*.jsonl`<br>`%USERPROFILE%/.gemini/history/*/chats/*.jsonl` |
+| OpenCode | `%USERPROFILE%/.local/share/opencode/opencode.db` |
+| pi | `%USERPROFILE%/.pi/agent/sessions/**/*.jsonl` |
+| Qoder | `%USERPROFILE%/.qoder-cn/projects/**/*.jsonl` |
+| WorkBuddy | `%USERPROFILE%/.workbuddy/projects/**/*.jsonl` |
+| ZCode | `%USERPROFILE%/.zcode/cli/db/db.sqlite` |
 
-WorkBuddy 的历史改动快照（`changes-index\` / `changes-detail\`）会在归档开启时一并读入，转成只读的审阅条目。
+WorkBuddy 的历史改动快照（`%USERPROFILE%\.workbuddy\changes-index\` 与 `changes-detail\`）会在归档开启时一并读入，转成只读的审阅条目。
 
-## 首次运行的告知与开关（默认关）
+为了把历史会话聚进一个工作台，本应用会读取上述目录里的会话记录文件，解析后存进本机自己的数据库（%APPDATA%\AgentWorkPlatform\data\）。它不修改、不移动、不删除这些源文件。
 
-首次运行时应用会弹一次**数据与隐私告知**：列出上面这张读取清单、说明数据是否离开本机、并让你选择「开启归档读取」或「关闭，继续使用」。这个选择会被记住，之后不会反复弹出；完整文案随时可以在 **设置 → 隐私** 里回看，开关也在同一处。
+## 数据会不会离开这台电脑
 
-默认状态是**关闭**：你没有明确同意之前，应用不会读取任何第三方会话文件。选择开启后，应用按清单读取并解析会话文件供历史回放与全文搜索使用。
+解析结果只存在你这台电脑的硬盘上。没有服务端、没有账号、没有遥测、没有崩溃上报；除了下面说的更新检查，本应用不主动发起任何网络请求。
 
-**关闭归档后的实际行为**（首次告知与设置页写的是同一套）：不再读取任何第三方会话文件；已导入的归档会话、事件与全文索引会被清空；历史页只显示本应用自己创建的会话。工作区、终端、diff 审阅、Agent 拉起不受影响。之后可以随时重新开启（开启后会重新全量扫描）。
+唯一的对外网络请求：正式版本的自动更新检查（启动约 15 秒后向更新源发一次普通 HTTPS GET，只取版本清单，不带任何本机数据）。可以在 设置 → 自动更新 里关掉；开发版和预发布版不做这件事。
 
-选择记录在本机（向导进度存 `localStorage` 的 `awp.onboarding.v1`，开关状态存应用数据库的 settings 表），不上传。点 ✕ 关掉向导不算做出选择——下次启动还会再问一次，直到你明确表达为止。
+## 第三方 Agent 自己的行为
 
-Diff 审阅会在工作区里创建 Git 隐藏 ref（`refs/awp/sessions/*`）来记录基线，同样只在本机，不推送到任何远端。
+工作台会启动第三方 Agent 进程。这些工具自己可能联网、上传数据——那是它们的行为，本应用不代理也不拦截，请自行查看各工具的隐私说明。
 
-## 第三方行为不在本说明范围内
+## 数据与隐私：首次运行的告知与开关（默认关）
 
-工作台会启动第三方 Agent 进程、嵌入它们的窗口。这些工具**自己**可能联网、上传代码或提示词、写自己的配置目录——是否发生、发生什么，取决于它们的设置与隐私政策。工作台不代理、不拦截、也不替你做选择，用之前请自行确认各工具的行为。
+首次运行时应用会弹一次**数据与隐私**告知（先讲清楚本应用会读哪些本机文件、数据会不会离开这台电脑），分四块：会读取哪些本机文件、数据会不会离开这台电脑、第三方 Agent 自己的行为，以及下面这组选择。
 
-同理，从 GitHub Releases 下载安装包走的是 GitHub 的网络与日志，与本机应用无关。
+这个选择会被记住，之后不会反复弹出；完整文案随时可以在 **设置 → 隐私** 里回看，开关也在同一处。
 
-## 公开仓库里有什么
+默认状态是**关闭**：你没有明确同意之前，应用不会读取任何第三方会话文件。
 
-GitHub 上只有源码、文档和构建产物（安装包），**不含任何用户数据**。仓库的 `.gitignore` 排除了数据库、日志、`release/` 产物、环境变量与证书材料。
-当前公开安装包未做代码签名，下载后请先核对 Release 附带的 SHA-256（`AgentWorkPlatform Setup <version>.exe.sha256`），放行方式见 README「安装提示」。
-GitHub 上还有两个与隐私无关的产物：`SHA256SUMS`（全部资产的校验表）与 `latest.yml`（自动更新清单，内容只有版本号与校验值）。
+### 你来决定要不要开启
+
+- **开启归档读取**
+
+选择「开启」后：应用按上面的清单读取会话文件并存进本机数据库，供历史回放与全文搜索使用。随时可以在 设置 → 隐私 里关闭，关闭即清空已导入的数据。
+
+- **关闭，继续使用**
+
+选择「关闭」后：应用不再读取任何第三方会话文件，已导入的归档会话与搜索索引会被清空；历史页只显示本应用自己创建的会话。工作区、终端、diff 审阅、Agent 拉起等其余功能全部正常。之后可以随时在 设置 → 隐私 里重新开启。
 
 ## 想彻底清掉数据
 

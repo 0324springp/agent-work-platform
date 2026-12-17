@@ -6,7 +6,7 @@ import {
 } from '@awp/core'
 import { cn } from '@awp/ui'
 import { useApp } from '../store'
-import { archiveSourceDirs, PRIVACY_FACTS } from './PrivacyNotice'
+import { PrivacyNoticeBody } from './PrivacyNotice'
 
 const WEIGHTS = [300, 400, 500, 600, 700]
 
@@ -272,23 +272,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                 <summary className="cursor-pointer text-[12px] text-slate-300">
                   查看首次运行时的完整告知
                 </summary>
-                <div className="mt-2 space-y-2 text-[11.5px] leading-relaxed text-slate-400">
-                  <div>
-                    <span className="text-slate-300">读取范围：</span>
-                    <ul className="mt-1 space-y-0.5 font-mono text-[11px] text-slate-400">
-                      {archiveSourceDirs().map((item) => (
-                        <li key={item.agentId}>
-                          {item.agentId}：{item.label}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <p>{PRIVACY_FACTS.what}</p>
-                  <p>{PRIVACY_FACTS.stays}</p>
-                  <p>{PRIVACY_FACTS.network}</p>
-                  <p>{PRIVACY_FACTS.thirdParty}</p>
-                  <p>{PRIVACY_FACTS.onBehavior}</p>
-                  <p>{PRIVACY_FACTS.offBehavior}</p>
+                <div className="mt-2">
+                  <PrivacyNoticeBody />
                 </div>
               </details>
             </div>

@@ -1,41 +1,4 @@
-import { agentManifestSchema, type AgentManifest } from '@awp/core'
-import pi from '../agents/pi.json'
-import codex from '../agents/codex.json'
-import opencode from '../agents/opencode.json'
-import workbuddy from '../agents/workbuddy.json'
-import qoder from '../agents/qoder.json'
-import dsh from '../agents/dsh.json'
-import zcode from '../agents/zcode.json'
-import claudeCode from '../agents/claude-code.json'
-import gemini from '../agents/gemini.json'
-import copilot from '../agents/copilot.json'
-
-const sources: Array<{ id: string; raw: unknown }> = [
-  { id: 'pi', raw: pi },
-  { id: 'codex', raw: codex },
-  { id: 'opencode', raw: opencode },
-  { id: 'workbuddy', raw: workbuddy },
-  { id: 'qoder', raw: qoder },
-  { id: 'dsh', raw: dsh },
-  { id: 'zcode', raw: zcode },
-  { id: 'claude-code', raw: claudeCode },
-  { id: 'gemini', raw: gemini },
-  { id: 'copilot', raw: copilot }
-]
-
-function parseManifest(id: string, raw: unknown): AgentManifest {
-  const result = agentManifestSchema.safeParse(raw)
-  if (!result.success) {
-    throw new Error(`Agent manifest "${id}" 校验失败：${result.error.message}`)
-  }
-  return result.data
-}
-
-export const AGENT_MANIFESTS: AgentManifest[] = sources.map(({ id, raw }) => parseManifest(id, raw))
-
-export function getManifest(id: string): AgentManifest | undefined {
-  return AGENT_MANIFESTS.find((m) => m.id === id)
-}
-
+export * from './manifests'
 export * from './install-guides'
 export * from './demo'
+export * from './archive-sources'
