@@ -18,6 +18,8 @@
  * packages/core/src/capabilities.ts 与 operations.ts 的语义。
  */
 
+import { PRIVACY_COPY } from './privacy'
+
 /** 向导的步骤 */
 export type OnboardingStepId = 'privacy' | 'detect' | 'install' | 'launch' | 'review' | 'done'
 
@@ -43,8 +45,8 @@ export interface OnboardingStepInfo {
 export const ONBOARDING_STEPS: Record<OnboardingStepId, OnboardingStepInfo> = {
   privacy: {
     id: 'privacy',
-    title: '数据与隐私',
-    goal: '先讲清楚本应用会读哪些本机文件、数据会不会离开这台电脑'
+    title: PRIVACY_COPY.title,
+    goal: PRIVACY_COPY.goal
   },
   detect: {
     id: 'detect',
@@ -94,8 +96,7 @@ export interface OnboardingState {
   used: boolean
   /**
    * P2-6：用户是否已经对「归档读取第三方 Agent 会话文件」表达过选择。
-   * 与 used 互相独立：跳过向导也算表达过（跳过 = 不开启归档）；
-   * 而点 ✕ 关掉不算，下次启动还会再问一次。
+   * 与 used 互相独立。跳过向导或点 ✕ 都不算选择，下次启动还会再问。
    */
   privacyDecided: boolean
   /** P2-6：用户的选择。privacyDecided 为 true 时才有意义 */
@@ -344,7 +345,7 @@ export function serializeOnboardingProgress(state: OnboardingState): string {
  * - 从来没有进度记录 → 弹（首次运行）；
  * - P2-6：还没表达过隐私选择 → 弹（即使 used=true：用户可能在旧版本里
  *   跳过过向导，但隐私告知不能因此被永久跳过；点 ✕ 关掉也不算表达）；
- * - 表达过隐私选择（同意或拒绝都算）→ 不弹。拒绝过的用户不该被反复打扰；
+ * - 表达过隐私选择且用过向导 → 不弹。拒绝过的用户不该被反复打扰；
  * - 表达过且没用过向导 → 弹（正常首次体验流程的续跑）。
  */
 export function shouldAutoOpenWizard(progress: OnboardingProgress | null): boolean {

@@ -79,8 +79,13 @@ import {
   removeArchivedSession,
   searchArchive
 } from './db/archive-repo'
-import { getArchiveStatus, runArchiveImport, stopArchiveService } from './archive/importer'
-import { clearArchivedData, readArchiveEnabled, resetArchiveMarkers, writeArchiveEnabled } from './privacy'
+import {
+  getArchiveStatus,
+  runArchiveImport,
+  startArchiveService,
+  stopArchiveServiceAndWait
+} from './archive/importer'
+import { clearArchivedData, isArchiveReadAllowed, readArchivePrivacy, resetArchiveMarkers, writeArchiveEnabled } from './privacy'
 import { clearActivity, listActivity, recordSessionActivity } from './activity'
 import { startFileActivity, stopFileActivity } from './file-activity'
 import {
@@ -493,8 +498,8 @@ export function registerIpc(): void {
 
   handle(IPC.archiveImport, archiveImportSchema, ({ agentId }) => {
     // P2-6：归档未开启时手动导入同样拒绝（入口在历史页，常规用户很少碰，但要兜住）
-    if (!readArchiveEnabled()) {
-      throw new Error('归档未开启：请先在设置 → 隐私里开启「读取本机 Agent 会话文件」')
+    if (!isArchiveReadAllowed()) {
+      throw new Error('归档未获授权：请先在设置 → 隐私里同意读取本机 Agent 会话文件')
     }
     return runArchiveImport(agentId)
   })
@@ -629,14 +634,20 @@ export function registerIpc(): void {
 
   // P2-6：归档数据读取开关（首次运行告知里的选择）。
   // 关闭时先停服务再清数据：已导入的归档会话 / 事件 / 只读 ChangeSet 全部清空。
-  handleVoid(IPC.settingsGetArchiveEnabled, () => readArchiveEnabled())
+  handleVoid(IPC.settingsGetArchiveEnabled, readArchivePrivacy)
 
-  handle(IPC.settingsSetArchiveEnabled, archiveEnabledSchema, (enabled): boolean => {
+  handle(IPC.settingsSetArchiveEnabled, archiveEnabledSchema, async (enabled): Promise<boolean> => {
     writeArchiveEnabled(enabled)
-    if (!enabled) {
-      stopArchiveService()
+    if (enabled) {
+      void startArchiveService()
+    } else {
+      // 先等正在进行的读取停下，再清空，避免清完又被写回来
+      await stopArchiveServiceAndWait()
       clearArchivedData()
       resetArchiveMarkers()
+      broadcast(IPC.evtArchiveProgress, getArchiveStatus())
+      broadcast(IPC.evtArchiveChanged)
+      broadcast(IPC.evtChangesChanged)
     }
     return enabled
   })

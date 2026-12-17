@@ -1,3 +1,4 @@
+import type { ArchivePrivacy } from './privacy'
 import type {
   ActivityEvent,
   AgentRuntime,
@@ -135,9 +136,10 @@ export interface AwpApi {
     setNotifications(prefs: NotificationPrefs): Promise<NotificationPrefs>
     getAutoUpdate(): Promise<UpdateState>
     setAutoUpdate(enabled: boolean): Promise<UpdateState>
-    /** P2-6：归档数据读取是否已开启（默认关） */
+    /** 归档偏好，默认开启。是否已经授权须看 getArchivePrivacy 的 decision。 */
     getArchiveEnabled(): Promise<boolean>
-    /** 记录首次运行告知里的选择；false 会清空已导入的归档数据 */
+    getArchivePrivacy(): Promise<ArchivePrivacy>
+    /** 明确同意或拒绝；true 会启动导入，false 会停止并清空已导入的归档数据。 */
     setArchiveEnabled(enabled: boolean): Promise<boolean>
   }
   activity: {

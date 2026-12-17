@@ -1,37 +1,29 @@
+import { canReadArchive, resolveArchivePrivacy, type ArchivePrivacy } from '@awp/core'
 import { getDb } from './db'
 import { getSetting, setSetting } from './db/repositories'
 import { createLogger } from './logger'
 
 const log = createLogger('privacy')
 
-/**
- * P2-6：归档数据处理的用户选择。
- *
- * 产品口径（与 PRIVACY.md / 首次运行告知一致）：
- * - 应用启动时会读取本机第三方 Agent 的会话文件并解析进本地数据库（「归档」）；
- * - 这是唯一的「读取用户其它数据」的入口，因此需要显式的同意 / 拒绝；
- * - 默认关（opt-in）：用户在首次运行告知里同意之前，不读任何第三方文件。
- *
- * 为什么存 settings 表而不是 localStorage：
- * 关闭归档的职责在主进程（startArchiveService / importWorkBuddyChanges），
- * 主进程读不到渲染层的 localStorage；settings 表两边决策都够用。
- */
-
 export const ARCHIVE_ENABLED_KEY = 'archive.enabled'
+const ARCHIVE_CONSENT_KEY = 'archive.consent'
 
-/** 用户是否同意开启归档读取；默认关 */
-export function readArchiveEnabled(): boolean {
-  return getSetting(ARCHIVE_ENABLED_KEY) === '1'
+/** 主进程不依赖 localStorage。没有授权时只展示默认偏好，所有读取入口都要等同意。 */
+export function readArchivePrivacy(): ArchivePrivacy {
+  return resolveArchivePrivacy(getSetting(ARCHIVE_ENABLED_KEY), getSetting(ARCHIVE_CONSENT_KEY))
 }
 
-/** 记录用户的选择；只在值变化时写库 */
-export function writeArchiveEnabled(enabled: boolean): boolean {
-  const previous = readArchiveEnabled()
-  if (previous !== enabled) {
+export function isArchiveReadAllowed(): boolean {
+  return canReadArchive(readArchivePrivacy())
+}
+
+/** 同意时即使与默认值相同，也必须把明确的选择与开关一起落盘。 */
+export function writeArchiveEnabled(enabled: boolean): void {
+  getDb().transaction(() => {
     setSetting(ARCHIVE_ENABLED_KEY, enabled ? '1' : '0')
-    log.info('归档开关变更', { enabled })
-  }
-  return enabled
+    setSetting(ARCHIVE_CONSENT_KEY, enabled ? 'accepted' : 'declined')
+  })()
+  log.info('归档开关变更', { enabled })
 }
 
 /**

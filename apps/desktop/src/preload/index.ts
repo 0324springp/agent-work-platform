@@ -6,6 +6,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@awp/core/channels'
 import type {
   ActivityEvent,
+  ArchivePrivacy,
   AwpApi,
   EmbedHintEvent,
   NotificationEvent,
@@ -93,7 +94,8 @@ const api: AwpApi = {
     getNotifications: () => invoke(IPC.settingsGetNotifications),
     getAutoUpdate: () => invoke(IPC.settingsGetAutoUpdate),
     setAutoUpdate: (enabled) => invoke(IPC.settingsSetAutoUpdate, enabled),
-    getArchiveEnabled: () => invoke(IPC.settingsGetArchiveEnabled),
+    getArchiveEnabled: async () => (await invoke<ArchivePrivacy>(IPC.settingsGetArchiveEnabled)).enabled,
+    getArchivePrivacy: () => invoke(IPC.settingsGetArchiveEnabled),
     setArchiveEnabled: (enabled) => invoke(IPC.settingsSetArchiveEnabled, enabled),
     setNotifications: (prefs) => invoke(IPC.settingsSetNotifications, prefs)
   },

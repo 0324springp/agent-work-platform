@@ -10,14 +10,12 @@ import { windowSessionManager } from './window/manager'
 import { thumbnailManager } from './window/thumbnail'
 import { embedManager } from './window/embed'
 import { startArchiveService, stopArchiveService } from './archive/importer'
-import { readArchiveEnabled } from './privacy'
+import { isArchiveReadAllowed } from './privacy'
 import { bridge } from './bridge/client'
 import { startMaintenance } from './maintenance'
 import { getInstallIndex, startInstallDiscovery } from './agents/install-paths'
 import { invalidateAgentCache } from './agents/detect'
 import { stopAllFileActivity, startFileActivity } from './file-activity'
-import { importWorkBuddyChanges } from './changes/workbuddy'
-import { notifyChangesChanged } from './changes/service'
 import { notificationService } from './notifications'
 import { initAutoUpdater } from './updater'
 
@@ -127,19 +125,11 @@ if (!gotLock) {
     startMaintenance()
     // 自动更新：仅正式版通道启用，开发 / 预发布版本不参与（见 main/updater.ts）
     initAutoUpdater()
-    // P2-6：归档读取（第三方 Agent 会话文件 → 本地数据库）默认关闭，
-    // 只有用户在首次运行告知里同意过才启动；不开就不读任何第三方文件。
-    if (readArchiveEnabled()) {
-      // 后台归档：不阻塞窗口显示
+    // 只有主进程已经记住明确同意才可直接启动。首次选择或旧版向导迁移由设置 IPC 接续。
+    if (isArchiveReadAllowed()) {
       void startArchiveService()
-      // WorkBuddy 历史改动 → 只读 ChangeSet（无回滚）
-      void importWorkBuddyChanges()
-        .then((count) => {
-          if (count > 0) notifyChangesChanged()
-        })
-        .catch((error) => log.debug('WorkBuddy 改动导入失败', { error: String(error) }))
     } else {
-      log.info('归档未开启（用户未同意），跳过第三方会话文件读取')
+      log.info('归档待确认或已关闭，跳过第三方会话文件读取')
     }
 
     app.on('activate', () => {

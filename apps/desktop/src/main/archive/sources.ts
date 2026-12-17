@@ -56,7 +56,8 @@ function globBase(expanded: string): string | null {
   return posix.slice(0, slash)
 }
 
-async function walk(dir: string, out: string[], depth = 0): Promise<void> {
+async function walk(dir: string, out: string[], signal: AbortSignal, depth = 0): Promise<void> {
+  signal.throwIfAborted()
   if (depth > 12) return
   let entries
   try {
@@ -65,10 +66,11 @@ async function walk(dir: string, out: string[], depth = 0): Promise<void> {
     return
   }
   for (const entry of entries) {
+    signal.throwIfAborted()
     if (entry.name === 'node_modules' || entry.name === '.git') continue
     const full = join(dir, entry.name)
     if (entry.isDirectory()) {
-      await walk(full, out, depth + 1)
+      await walk(full, out, signal, depth + 1)
     } else if (entry.isFile()) {
       out.push(full)
     }
@@ -82,7 +84,7 @@ export function archiveWatchRoots(): string[] {
   return cachedRoots
 }
 
-export async function discoverArchiveSources(agentFilter?: string): Promise<ArchiveSource[]> {
+export async function discoverArchiveSources(signal: AbortSignal, agentFilter?: string): Promise<ArchiveSource[]> {
   const roots = new Set<string>()
   const found: ArchiveSource[] = []
   const seen = new Set<string>()
@@ -94,6 +96,7 @@ export async function discoverArchiveSources(agentFilter?: string): Promise<Arch
       const isSqlite = SQLITE_PARSERS.has(source.parser)
       if (!isSqlite && !getParser(source.parser)) continue
       for (const template of source.globs) {
+        signal.throwIfAborted()
         const expanded = expandTemplate(template)
         if (!expanded) continue
         const regex = globToRegExp(toPosix(expanded))
@@ -102,12 +105,13 @@ export async function discoverArchiveSources(agentFilter?: string): Promise<Arch
         const files: string[] = []
         if (base) {
           const baseFs = base.replace(/\//g, '\\')
-          if (existsSync(baseFs)) await walk(baseFs, files)
+          if (existsSync(baseFs)) await walk(baseFs, files, signal)
         } else if (existsSync(expanded)) {
           files.push(expanded)
         }
 
         for (const file of files) {
+          signal.throwIfAborted()
           if (seen.has(file.toLowerCase())) continue
           if (!regex.test(toPosix(file))) continue
           try {
@@ -129,6 +133,7 @@ export async function discoverArchiveSources(agentFilter?: string): Promise<Arch
     }
   }
 
+  signal.throwIfAborted()
   cachedRoots = [...roots]
   return found
 }

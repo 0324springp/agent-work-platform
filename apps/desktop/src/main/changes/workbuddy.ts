@@ -78,13 +78,14 @@ function buildPatch(file: WbFile): { patch: string | null; hunks: ParsedHunk[] }
 
 async function readDetail(
   detailDir: string,
-  detailRef: string | undefined
+  detailRef: string | undefined,
+  signal: AbortSignal
 ): Promise<WbFile[] | null> {
   if (!detailRef) return null
   const full = join(detailDir, detailRef)
   if (!existsSync(full)) return null
   try {
-    const parsed = JSON.parse(await readFile(full, 'utf8')) as { change?: WbChange }
+    const parsed = JSON.parse(await readFile(full, { encoding: 'utf8', signal })) as { change?: WbChange }
     return parsed.change?.files ?? null
   } catch {
     return null
@@ -103,14 +104,16 @@ async function importOne(
   sessionId: string,
   indexPath: string,
   detailDir: string,
-  now: number
+  now: number,
+  signal: AbortSignal
 ): Promise<number> {
   let index: WbIndex
   try {
-    index = JSON.parse(await readFile(indexPath, 'utf8')) as WbIndex
+    index = JSON.parse(await readFile(indexPath, { encoding: 'utf8', signal })) as WbIndex
   } catch {
     return 0
   }
+  signal.throwIfAborted()
   const changes = index.changes ?? []
   let imported = 0
   const archived = getDb()
@@ -118,7 +121,8 @@ async function importOne(
     .get(`workbuddy:${sessionId}`) as { title: string; cwd: string | null } | undefined
 
   for (const change of changes) {
-    const detailFiles = await readDetail(detailDir, change.detailRef)
+    const detailFiles = await readDetail(detailDir, change.detailRef, signal)
+    signal.throwIfAborted()
     const rawFiles = detailFiles ?? change.files ?? []
     if (rawFiles.length === 0) continue
     const files: ParsedFile[] = rawFiles.map((file) => {
@@ -168,7 +172,8 @@ async function importOne(
  * 读取 WorkBuddy 的 changes-index / changes-detail，转成只读 ChangeSet。
  * 这些是历史快照，repoRoot 为空，不提供回滚（当前文件可能已被后续会话改动）。
  */
-export async function importWorkBuddyChanges(): Promise<number> {
+export async function importWorkBuddyChanges(signal: AbortSignal): Promise<number> {
+  signal.throwIfAborted()
   const home = expandTemplate('%USERPROFILE%/.workbuddy')
   const indexDir = join(home, 'changes-index')
   const detailDir = join(home, 'changes-detail')
@@ -182,14 +187,17 @@ export async function importWorkBuddyChanges(): Promise<number> {
   let imported = 0
   const now = Date.now()
   for (const name of files) {
+    signal.throwIfAborted()
     if (!name.toLowerCase().endsWith('.json')) continue
     const sessionId = name.slice(0, -5)
     const full = join(indexDir, name)
     try {
       const info = await stat(full)
+      signal.throwIfAborted()
       if (!info.isFile() || info.size > 8 * 1024 * 1024) continue
-      imported += await importOne(sessionId, full, join(detailDir, sessionId), now)
+      imported += await importOne(sessionId, full, join(detailDir, sessionId), now, signal)
     } catch (error) {
+      if (signal.aborted) return 0
       log.debug('WorkBuddy 改动导入失败', { file: full, error: String(error) })
     }
   }

@@ -16,7 +16,7 @@ import {
   buildInstallGuideViews,
   createDemoFiles
 } from '@awp/registry'
-import { PRIVACY_COPY } from '@awp/core'
+import { PRIVACY_COPY, type ArchivePrivacy } from '@awp/core'
 import { cn } from '@awp/ui'
 import { PrivacyNoticeBody } from './PrivacyNotice'
 import { readOnboardingProgress, writeOnboardingProgress } from '../onboarding-storage'
@@ -29,15 +29,17 @@ const REAL_PROMPT =
   '在这个项目里新建一个 AWPDEMO.md 文件，写两行：一行标题「AWP 首次体验」，' +
   '一行说明这是向导自动创建的文件。写完就停下，不要做其它改动。'
 
-export function FirstRunWizard({ onClose }: { onClose: () => void }) {
+export function FirstRunWizard({ privacy, onClose }: { privacy: ArchivePrivacy; onClose: () => void }) {
   const agents = useApp((state) => state.agents)
   const workspaces = useApp((state) => state.workspaces)
   const addWorkspace = useApp((state) => state.addWorkspace)
   const refreshAgents = useApp((state) => state.refreshAgents)
   const dispatchSession = useApp((state) => state.dispatchSession)
+  const archiveSaving = useApp((state) => state.archiveSaving)
+  const setArchiveEnabled = useApp((state) => state.setArchiveEnabled)
 
   const [state, setState] = useState<OnboardingState>(() =>
-    restoreOnboardingState(readOnboardingProgress())
+    restoreOnboardingState(readOnboardingProgress(privacy))
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -69,6 +71,17 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
   const info = ONBOARDING_STEPS[step]
   const stepIndex = ONBOARDING_STEP_ORDER.indexOf(step)
 
+  const chooseArchive = async (enabled: boolean): Promise<void> => {
+    const saved = await setArchiveEnabled(enabled)
+    if (!saved) {
+      setError('无法保存归档读取选择，请检查本机数据目录后重试。')
+      return
+    }
+    dispatch({ type: enabled ? 'privacy-accept' : 'privacy-decline' })
+    dispatch({ type: 'next' })
+    setError(null)
+  }
+
   const finish = (): void => {
     dispatch({ type: 'finish' })
     onClose()
@@ -80,6 +93,7 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
   }
 
   const dismiss = (): void => {
+    if (archiveSaving) return
     dispatch({ type: 'close' })
     onClose()
   }
@@ -200,14 +214,7 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
   // P2-6：隐私告知。同意 / 关闭都会把选择记进状态机（privacyDecided），
   // 之后不再重复弹；这里只描述当前行为，不替用户做决定。
   // 正文与设置页共用同一个组件（规范文案在 packages/core/src/privacy.ts）。
-  const privacyStep = (
-    <div className='space-y-3'>
-      <div className='text-[12.5px] leading-relaxed text-slate-300'>
-        在开始之前，先讲清楚这个应用会怎么处理你电脑里的数据。
-      </div>
-      <PrivacyNoticeBody />
-    </div>
-  )
+  const privacyStep = <PrivacyNoticeBody />
 
   const detectStep = (
     <div className='space-y-3'>
@@ -530,7 +537,7 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
             </div>
             <button
               type='button'
-              title='先关掉（下次启动还会提示；想不再提示请点「跳过」）'
+              title={step === 'privacy' ? '先关掉，暂不读取，下次启动再问' : '先关掉向导'}
               onClick={dismiss}
               className='rounded-md px-2 py-1.5 text-[13px] text-slate-500 hover:bg-[var(--border-default)] hover:text-slate-200'
             >
@@ -551,9 +558,10 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
           <button
             type='button'
             onClick={skip}
+            disabled={step === 'privacy' && archiveSaving}
             title={
               step === 'privacy'
-                ? '跳过整个向导；数据读取的选择下次启动还会再问一次'
+                ? '跳过不会开启归档或算作同意；下次启动还会再问一次'
                 : undefined
             }
             className='rounded-md px-2 py-1.5 text-[11.5px] text-slate-500 hover:bg-[var(--border-hover)] hover:text-slate-300'
@@ -565,14 +573,16 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
               <>
                 <button
                   type='button'
-                  onClick={() => dispatch({ type: 'privacy-accept' })}
+                  disabled={archiveSaving}
+                  onClick={() => void chooseArchive(true)}
                   className='rounded-md bg-[var(--bg-primary)] px-4 py-1.5 text-[11.5px] text-white hover:bg-[var(--bg-primary-hover)]'
                 >
                   {PRIVACY_COPY.acceptLabel}
                 </button>
                 <button
                   type='button'
-                  onClick={() => dispatch({ type: 'privacy-decline' })}
+                  disabled={archiveSaving}
+                  onClick={() => void chooseArchive(false)}
                   className='rounded-md border border-[var(--border-default)] bg-[var(--bg-card)] px-4 py-1.5 text-[11.5px] text-slate-300 hover:border-[var(--border-strong)]'
                 >
                   {PRIVACY_COPY.declineLabel}
@@ -580,7 +590,7 @@ export function FirstRunWizard({ onClose }: { onClose: () => void }) {
               </>
             ) : (
               <>
-                {stepIndex > 0 && (
+                {stepIndex > 1 && (
               <button
                 type='button'
                 onClick={() => dispatch({ type: 'back' })}

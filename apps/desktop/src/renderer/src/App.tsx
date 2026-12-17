@@ -114,6 +114,7 @@ export default function App() {
   const {
     init,
     loaded,
+    archivePrivacy,
     openIds,
     activeId,
     sessions,
@@ -202,11 +203,11 @@ export default function App() {
     void init()
   }, [init])
 
-  // 首次运行：只在这台机器还没用过向导时自动弹一次。
-  // 用户点过「跳过」或走完一轮之后不再强推，但空状态里仍可手动重开。
+  // 仅在初始化后检查一次。设置页改选不会重新触发自动弹窗。
   useEffect(() => {
     if (!loaded) return
-    if (shouldAutoOpenWizard(readOnboardingProgress())) setWizardOpen(true)
+    const privacy = useApp.getState().archivePrivacy
+    if (privacy && shouldAutoOpenWizard(readOnboardingProgress(privacy))) setWizardOpen(true)
   }, [loaded])
 
   // 「跟随系统」时实时响应系统深浅色切换
@@ -319,7 +320,9 @@ export default function App() {
       )}
 
       {doctor && <AgentDoctor onClose={() => setDoctor(false)} />}
-      {wizardOpen && <FirstRunWizard onClose={() => setWizardOpen(false)} />}
+      {wizardOpen && archivePrivacy && (
+        <FirstRunWizard privacy={archivePrivacy} onClose={() => setWizardOpen(false)} />
+      )}
       {settings && <SettingsPanel onClose={() => setSettings(false)} />}
       {quickOpen && <QuickDispatch onClose={() => setQuickOpen(false)} />}
       <ConfirmDialog />

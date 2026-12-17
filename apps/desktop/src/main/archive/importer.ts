@@ -23,6 +23,9 @@ import {
 } from '../db/archive-repo'
 import { ensureWorkspaceByPath, getSetting, setSetting } from '../db/repositories'
 import { autoLinkSessions } from '../history/service'
+import { isArchiveReadAllowed } from '../privacy'
+import { importWorkBuddyChanges } from '../changes/workbuddy'
+import { notifyChangesChanged } from '../changes/service'
 import { importAllArchiveChanges, importArchiveChanges } from '../changes/archive'
 import { discoverArchiveSources, archiveWatchRoots } from './sources'
 import { importOpenCodeDb, type ArchiveImportErrorReporter } from './opencode'
@@ -58,7 +61,7 @@ const MAX_EVENTS_PER_SESSION = 20_000
 /** 归一化规则变化时递增，触发所有源文件重新导入 */
 const PARSER_VERSION = 5
 
-let status: ArchiveStatus = {
+const emptyStatus = (): ArchiveStatus => ({
   running: false,
   scanned: 0,
   imported: 0,
@@ -68,6 +71,19 @@ let status: ArchiveStatus = {
   lastImportAt: null,
   lastError: null,
   errors: []
+})
+let status = emptyStatus()
+
+/** 正在进行的读取任务。关闭归档时要等它们收尾，避免清库之后又被写回来。 */
+const activeTasks = new Set<Promise<unknown>>()
+
+function track<T>(promise: Promise<T>): Promise<T> {
+  activeTasks.add(promise)
+  promise.then(
+    () => activeTasks.delete(promise),
+    () => activeTasks.delete(promise)
+  )
+  return promise
 }
 
 /** 状态里最多保留多少条文件级失败明细（超出丢最旧的） */
@@ -109,7 +125,8 @@ function recordFileError(error: {
 let watchers: FSWatcher[] = []
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let pending = false
-let started = false
+// 每轮授权有独立的取消信号。关闭后即使立刻重新开启，旧扫描也不能继续写库或恢复监听。
+let service: AbortController | null = null
 
 function broadcast(channel: string, payload?: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -150,10 +167,12 @@ async function importOne(
     parserId: string
     kind: 'file' | 'sqlite-db'
   },
-  force: boolean
+  force: boolean,
+  signal: AbortSignal
 ): Promise<'imported' | 'skipped' | 'failed'> {
   if (source.kind === 'sqlite-db') return 'skipped'
   const info = await stat(source.path)
+  signal.throwIfAborted()
   const previous = getArchivedSourceState(source.path)
   if (!force && previous && previous.mtime === info.mtimeMs && previous.bytes === info.size) {
     return 'skipped'
@@ -175,7 +194,8 @@ async function importOne(
     return 'failed'
   }
 
-  const buffer = await readFile(source.path)
+  const buffer = await readFile(source.path, { signal })
+  signal.throwIfAborted()
   const kind = sourceKindOf(source.path, buffer)
   if (kind === 'sqlite') return 'skipped'
 
@@ -291,11 +311,21 @@ async function importOne(
 const sleepTick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
 export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus> {
+  const signal = service?.signal
+  if (!signal || !isArchiveReadAllowed()) return status
   if (status.running) {
     pending = true
     return status
   }
+  const run = track(runImportLoop(agentId, signal))
+  try {
+    return await run
+  } finally {
+    if (activeTasks.has(run)) activeTasks.delete(run)
+  }
+}
 
+async function runImportLoop(agentId: string | undefined, signal: AbortSignal): Promise<ArchiveStatus> {
   status = {
     ...status,
     running: true,
@@ -312,7 +342,8 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
 
   try {
     const force = getSetting('archive.parserVersion') !== String(PARSER_VERSION)
-    const sources = await discoverArchiveSources(agentId)
+    const sources = await discoverArchiveSources(signal, agentId)
+    signal.throwIfAborted()
     for (const source of sources) {
       status.scanned += 1
       status.currentSource = source.path
@@ -324,6 +355,7 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
             status.lastError = `${basename(source.path)}: 未注册 SQLite 导入器 (${source.parserId})`
           } else {
             const info = await stat(source.path)
+            signal.throwIfAborted()
             const marker = `${info.mtimeMs}:${info.size}`
             const markerKey = sqliteMarkerKey(source.parserId)
             if (!force && getSetting(markerKey) === marker) {
@@ -349,12 +381,13 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
             }
           }
         } else {
-          const result = await importOne(source, force)
+          const result = await importOne(source, force, signal)
           if (result === 'imported') status.imported += 1
           else if (result === 'failed') status.failed += 1
           else status.skipped += 1
         }
       } catch (error) {
+        if (signal.aborted) return status
         // 兜底：走到这里说明是**文件级失败**——这个源处理不了，跳过它继续下一个
         status.failed += 1
         recordFileError({
@@ -368,6 +401,7 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
       }
       if (status.scanned % 5 === 0) emitProgress()
       await sleepTick()
+      signal.throwIfAborted()
     }
 
     // 源文件已被 Agent 删除 / 移走时，把归档条目一起清掉（只在全量扫描时做）
@@ -415,38 +449,42 @@ export async function runArchiveImport(agentId?: string): Promise<ArchiveStatus>
       ms: Date.now() - startedAt
     })
   } catch (error) {
+    if (signal.aborted) return status
     // 任务级失败：扫描本身出了问题（目录读不了、设置读写不了），整次导入作废。
     // 这是与「文件级失败」的分界——文件级失败只跳过一个文件，这里是整次任务失败。
     status.lastError = String(error)
     log.error('归档扫描失败', { error: String(error) })
   } finally {
-    status.running = false
-    status.currentSource = null
-    emitProgress()
-    if (pending) {
-      pending = false
-      const timer = setTimeout(() => void runArchiveImport(), 500)
-      timer.unref()
+    if (!signal.aborted) {
+      status.running = false
+      status.currentSource = null
+      emitProgress()
+      if (pending) {
+        pending = false
+        scheduleImport(signal, 500)
+      }
     }
   }
 
   return status
 }
 
-function scheduleImport(): void {
+function scheduleImport(signal: AbortSignal, delay = 1800): void {
+  if (signal.aborted) return
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
     debounceTimer = null
-    void runArchiveImport()
-  }, 1800)
+    if (!signal.aborted) void runArchiveImport()
+  }, delay)
+  debounceTimer.unref()
 }
 
-function setupWatchers(): void {
+function setupWatchers(signal: AbortSignal): void {
   if (watchers.length > 0) return
   for (const root of archiveWatchRoots()) {
     if (!existsSync(root)) continue
     try {
-      const watcher = watch(root, { recursive: true }, () => scheduleImport())
+      const watcher = watch(root, { recursive: true }, () => scheduleImport(signal))
       watcher.on('error', (error) => log.debug('归档监听错误', { root, error: String(error) }))
       watchers.push(watcher)
       log.debug('监听归档目录', { root })
@@ -458,20 +496,44 @@ function setupWatchers(): void {
 
 /** 启动：先全量导入，再监听增量。失败不影响应用启动。 */
 export async function startArchiveService(): Promise<void> {
-  if (started) return
-  started = true
+  if (service || !isArchiveReadAllowed()) return
+  service = new AbortController()
+  const { signal } = service
+  track(
+    importWorkBuddyChanges(signal)
+      .then((count) => {
+        if (!signal.aborted && count > 0) notifyChangesChanged()
+      })
+      .catch((error) => {
+        if (!signal.aborted) log.debug('WorkBuddy 改动导入失败', { error: String(error) })
+      })
+  )
   try {
     await runArchiveImport()
-    setupWatchers()
+    if (!signal.aborted) setupWatchers(signal)
   } catch (error) {
     log.warn('归档服务启动失败', { error: String(error) })
   }
 }
 
 export function stopArchiveService(): void {
+  service?.abort()
+  service = null
+  pending = false
+  status = emptyStatus()
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = null
   for (const watcher of watchers) watcher.close()
   watchers = []
-  started = false
+}
+
+/**
+ * 关闭归档后要清空已导入的数据。
+ * 必须先等正在进行的读取收尾，否则它可能在清库之后又把数据写回来。
+ */
+export async function stopArchiveServiceAndWait(): Promise<void> {
+  stopArchiveService()
+  while (activeTasks.size > 0) {
+    await Promise.allSettled([...activeTasks])
+  }
 }

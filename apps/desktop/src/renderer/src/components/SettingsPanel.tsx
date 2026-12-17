@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import {
   APPEARANCE_CHOICES,
   DEFAULT_TERMINAL_PREFS,
+  PRIVACY_COPY,
   TERMINAL_FONT_CHOICES
 } from '@awp/core'
 import { cn } from '@awp/ui'
@@ -74,8 +75,9 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const checkForUpdate = useApp((state) => state.checkForUpdate)
   const gate = useApp((state) => state.gateSettings)
   const setGate = useApp((state) => state.setGateSettings)
-  const archiveEnabled = useApp((state) => state.archiveEnabled)
+  const archivePrivacy = useApp((state) => state.archivePrivacy)
   const setArchiveEnabled = useApp((state) => state.setArchiveEnabled)
+  const archiveSaving = useApp((state) => state.archiveSaving)
   const diagnosticsPath = useApp((state) => state.diagnosticsPath)
   const exportDiagnostics = useApp((state) => state.exportDiagnostics)
   const revealDiagnostics = useApp((state) => state.revealDiagnostics)
@@ -247,36 +249,52 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
 
           <Section
             title="读取本机 Agent 会话文件"
-            hint={archiveEnabled ? '已开启' : '已关闭'}
+            hint={!archivePrivacy ? '未获取到偏好' : archivePrivacy.decision === 'pending'
+              ? '默认开启，等待同意' : archivePrivacy.enabled ? '已开启' : '已关闭'}
           >
-            <div className="space-y-2">
-              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
-                <div className="flex items-center justify-between">
+            {archivePrivacy?.decision === 'pending' ? (
+              <div className="space-y-2">
+                <div className="text-[12px] text-slate-300">{PRIVACY_COPY.goal}</div>
+                <PrivacyNoticeBody />
+                <div className="flex gap-2">
+                  <button type="button" disabled={archiveSaving} onClick={() => void setArchiveEnabled(true)}
+                    className="rounded-md bg-[var(--bg-primary)] px-3 py-1.5 text-[12px] text-white">
+                    {PRIVACY_COPY.acceptLabel}
+                  </button>
+                  <button type="button" disabled={archiveSaving} onClick={() => void setArchiveEnabled(false)}
+                    className="rounded-md border border-[var(--border-default)] px-3 py-1.5 text-[12px] text-slate-300">
+                    {PRIVACY_COPY.declineLabel}
+                  </button>
+                </div>
+              </div>
+            ) : archivePrivacy && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
                   <div className="pr-3">
                     <div className="text-[12.5px] text-slate-300">归档历史会话（全文搜索 / 历史回放的数据来源）</div>
                     <div className="text-[11px] text-slate-500">
-                      {archiveEnabled
+                      {archivePrivacy.enabled
                         ? '开启中：按下面的清单读取会话文件，解析结果只存本机'
                         : '已关闭：不读取任何第三方会话文件，已导入的归档数据已清空'}
                     </div>
                   </div>
                   <Switch
-                    checked={archiveEnabled}
+                    checked={archivePrivacy.enabled}
                     onChange={(checked) => void setArchiveEnabled(checked)}
                     label="读取本机 Agent 会话文件"
                   />
                 </div>
+                <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+                  <summary className="cursor-pointer text-[12px] text-slate-300">
+                    查看首次运行时的完整告知
+                  </summary>
+                  <div className="mt-2 space-y-2">
+                    <div className="text-[12px] text-slate-300">{PRIVACY_COPY.goal}</div>
+                    <PrivacyNoticeBody />
+                  </div>
+                </details>
               </div>
-
-              <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
-                <summary className="cursor-pointer text-[12px] text-slate-300">
-                  查看首次运行时的完整告知
-                </summary>
-                <div className="mt-2">
-                  <PrivacyNoticeBody />
-                </div>
-              </details>
-            </div>
+            )}
           </Section>
 
           <div className="flex items-center gap-2 pt-1">

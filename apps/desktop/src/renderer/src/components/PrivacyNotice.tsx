@@ -17,6 +17,7 @@ export function PrivacyNoticeBody({ compact = false }: { compact?: boolean }) {
   const patterns = agentArchiveSourcePatterns()
   return (
     <div className='space-y-3'>
+      <div className='text-[12.5px] leading-relaxed text-slate-300'>{PRIVACY_COPY.notice}</div>
       <div className='rounded-lg border border-[var(--border-default)] bg-[var(--bg-inset)] px-3 py-2.5'>
         <div className='mb-1.5 text-[12px] font-medium text-slate-200'>
           {PRIVACY_COPY.readScopeTitle}
@@ -30,6 +31,9 @@ export function PrivacyNoticeBody({ compact = false }: { compact?: boolean }) {
         </ul>
         <div className='mt-2 text-[11.5px] leading-relaxed text-slate-400'>
           {PRIVACY_COPY.what}
+        </div>
+        <div className='mt-1.5 text-[11.5px] leading-relaxed text-slate-400'>
+          {PRIVACY_COPY.snapshots}
         </div>
       </div>
 
