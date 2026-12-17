@@ -10,6 +10,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const CANDIDATES = ['', '.ts', '.tsx', '/index.ts', '/index.tsx']
 
 export async function resolve(specifier, context, nextResolve) {
+  // 测试主进程源码（bridge/client.ts 等）时没有 electron 运行时，
+  // 提供一个最小 stub：client.ts 只用 app.isPackaged / getAppPath 与 BrowserWindow.getAllWindows。
+  if (specifier === 'electron') {
+    return {
+      url: pathToFileURL(resolvePath(dirname(fileURLToPath(import.meta.url)), 'electron-stub.mjs')).href,
+      shortCircuit: true,
+      format: 'module'
+    }
+  }
   try {
     return await nextResolve(specifier, context)
   } catch (error) {

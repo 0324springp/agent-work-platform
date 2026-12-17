@@ -41,6 +41,49 @@ use crate::wide::wide_null;
 const DEFAULT_PIPE: &str = r"\\.\pipe\awp-agent-bridge";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// bridge 协议版本（P2-4）。规则与客户端侧同源：`packages/core/src/bridge-protocol.ts`。
+/// - 同主版本兼容（向后兼容；新方法在旧客户端不感知）；
+/// - 主版本不同不兼容，握手应答 `ok:false, code:"protocol_mismatch"`；
+/// - `minor` 向客户端报告，客户端可据此做方法级降级，桥侧不做拒绝。
+const PROTOCOL_MAJOR: u32 = 1;
+const PROTOCOL_MINOR: u32 = 0;
+
+fn protocol() -> Value {
+    json!({ "major": PROTOCOL_MAJOR, "minor": PROTOCOL_MINOR })
+}
+
+/// 两个分量都必须是 u32，不把缺失的 minor 猜成 0。协议号与程序版本 VERSION 无关。
+fn hello(params: Value) -> Result<Value> {
+    let client = &params["protocol"];
+    let component = |name: &str| client[name].as_u64().and_then(|n| u32::try_from(n).ok());
+    let (Some(major), Some(minor)) = (component("major"), component("minor")) else {
+        return Ok(json!({
+            "ok": false,
+            "code": "protocol_mismatch",
+            "protocol": protocol(),
+            "message": format!(
+                "客户端未携带协议版本或字段非法（major、minor 均须为无符号 32 位整数），无法与 bridge 协议 v{PROTOCOL_MAJOR}.{PROTOCOL_MINOR} 协商。"
+            )
+        }));
+    };
+    if major != PROTOCOL_MAJOR {
+        return Ok(json!({
+            "ok": false,
+            "code": "protocol_mismatch",
+            "protocol": protocol(),
+            "message": format!(
+                "客户端协议 v{major}.{minor} 与 bridge 协议 v{PROTOCOL_MAJOR}.{PROTOCOL_MINOR} 主版本不同，不兼容。请使用配套版本的应用与 agent-bridge。"
+            )
+        }));
+    }
+    Ok(json!({
+        "ok": true,
+        "protocol": protocol(),
+        "version": VERSION,
+        "pid": std::process::id()
+    }))
+}
+
 struct PipeHandle(HANDLE);
 
 // 管道句柄由单个客户端线程独占，跨线程移动是安全的。
@@ -148,6 +191,7 @@ fn dispatch(method: &str, params: Value) -> Result<Value> {
             "version": VERSION,
             "pid": std::process::id()
         })),
+        "hello" => hello(params),
         "proc.launch" => process::launch(serde_json::from_value(params)?),
         "job.attach" => process::attach(serde_json::from_value(params)?),
         "proc.killTree" => process::kill_tree(serde_json::from_value(params)?),
@@ -200,7 +244,7 @@ fn dispatch_guarded(method: &str, params: Value) -> Result<Value> {
     }
 }
 
-fn handle_line(line: &[u8]) -> Vec<u8> {
+fn handle_line(line: &[u8], negotiated: &mut bool) -> Vec<u8> {
     let request: Value = match serde_json::from_slice(line) {
         Ok(value) => value,
         Err(error) => {
@@ -222,7 +266,28 @@ fn handle_line(line: &[u8]) -> Vec<u8> {
         .unwrap_or_default();
     let params = request.get("params").cloned().unwrap_or(json!({}));
 
-    let response = match dispatch_guarded(method, params) {
+    // 握手状态只属于本条管道。旧客户端直接发 ping / 业务请求也不能绕过版本检查。
+    let outcome = if method == "hello" {
+        let reply = if request["jsonrpc"] != "2.0" || id != 0 {
+            Ok(json!({
+                "ok": false,
+                "code": "bad_handshake",
+                "protocol": protocol(),
+                "message": "hello 要求 JSON-RPC 2.0 和请求 id=0。"
+            }))
+        } else {
+            dispatch_guarded(method, params)
+        };
+        *negotiated = matches!(&reply, Ok(value) if value["ok"] == true);
+        reply
+    } else if !*negotiated {
+        Err(anyhow::anyhow!(
+            "客户端协议版本未协商，bridge 协议 v{PROTOCOL_MAJOR}.{PROTOCOL_MINOR} 要求先完成同主版本 hello 握手。"
+        ))
+    } else {
+        dispatch_guarded(method, params)
+    };
+    let response = match outcome {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
         Err(error) => json!({
             "jsonrpc": "2.0",
@@ -237,6 +302,7 @@ fn handle_line(line: &[u8]) -> Vec<u8> {
 }
 
 fn handle_client(handle: HANDLE) -> Result<()> {
+    let mut negotiated = false;
     let mut pending: Vec<u8> = Vec::new();
     let mut buffer = vec![0u8; 64 * 1024];
 
@@ -254,7 +320,7 @@ fn handle_client(handle: HANDLE) -> Result<()> {
             if line.iter().all(|byte| byte.is_ascii_whitespace()) {
                 continue;
             }
-            let response = handle_line(line);
+            let response = handle_line(line, &mut negotiated);
             if let Err(error) = write_all(handle, &response) {
                 eprintln!("[agent-bridge] 写回失败: {error}");
                 return Ok(());
@@ -360,4 +426,125 @@ fn main() -> Result<()> {
     let _ = std::io::stdout().flush();
 
     pipe_loop(&pipe_name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn client_hello(major: u64, minor: u64) -> Value {
+        json!({ "protocol": { "major": major, "minor": minor } })
+    }
+
+    #[test]
+    fn hello_同主版本_握手成功并带回桥侧版本() {
+        let response = hello(client_hello(1, 0)).unwrap();
+        assert_eq!(response["ok"], json!(true));
+        assert_eq!(response["protocol"]["major"], json!(PROTOCOL_MAJOR));
+        assert_eq!(response["protocol"]["minor"], json!(PROTOCOL_MINOR));
+        assert_eq!(response["version"], json!(VERSION));
+        assert!(response["pid"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn hello_次版本更高_同主版本仍兼容() {
+        let response = hello(client_hello(1, 9)).unwrap();
+        assert_eq!(response["ok"], json!(true));
+    }
+
+    #[test]
+    fn hello_主版本不同_明确拒绝并给出双方版本() {
+        let response = hello(client_hello(2, 0)).unwrap();
+        assert_eq!(response["ok"], json!(false));
+        assert_eq!(response["code"], json!("protocol_mismatch"));
+        let message = response["message"].as_str().unwrap();
+        assert!(message.contains("v2.0"), "报错要包含客户端版本: {message}");
+        assert!(message.contains("v1.0"), "报错要包含 bridge 版本: {message}");
+        assert!(message.contains("不兼容"), "报错要说明原因: {message}");
+    }
+
+    #[test]
+    fn hello_客户端主版本更低_同样拒绝() {
+        let response = hello(client_hello(0, 5)).unwrap();
+        assert_eq!(response["ok"], json!(false));
+        assert_eq!(response["code"], json!("protocol_mismatch"));
+    }
+
+    #[test]
+    fn hello_缺版本字段_拒绝且报文可读() {
+        let response = hello(json!({})).unwrap();
+        assert_eq!(response["ok"], json!(false));
+        assert_eq!(response["code"], json!("protocol_mismatch"));
+        let message = response["message"].as_str().unwrap();
+        assert!(message.contains("未携带协议版本"), "报错要指出缺版本: {message}");
+    }
+
+    #[test]
+    fn hello_版本字段类型非法_按缺版本拒绝() {
+        let response = hello(json!({ "protocol": { "major": "x", "minor": 0 } })).unwrap();
+        assert_eq!(response["ok"], json!(false));
+        assert_eq!(response["code"], json!("protocol_mismatch"));
+    }
+
+    #[test]
+    fn hello_两个版本字段都必须是有效_u32() {
+        for version in [
+            json!({ "major": 1 }),
+            json!({ "major": 1, "minor": null }),
+            json!({ "major": 1, "minor": "0" }),
+            json!({ "major": 1, "minor": -1 }),
+            json!({ "major": 1, "minor": 0.5 }),
+            json!({ "major": 1, "minor": 4294967296_u64 }),
+        ] {
+            let response = hello(json!({ "protocol": version })).unwrap();
+            assert_eq!(response["ok"], false, "误接受 {version}");
+            assert_eq!(response["protocol"], protocol());
+        }
+    }
+
+    #[test]
+    fn hello_错误的报文版本或请求号不能解锁管道() {
+        for (rpc, id) in [("1.0", 0), ("2.0", 7)] {
+            let mut ready = false;
+            let request = json!({
+                "jsonrpc": rpc, "id": id, "method": "hello", "params": client_hello(1, 0)
+            });
+            let bytes = handle_line(&serde_json::to_vec(&request).unwrap(), &mut ready);
+            let response: Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(!ready);
+            assert_eq!(response["result"]["code"], "bad_handshake");
+            assert_eq!(response["result"]["protocol"], protocol());
+        }
+    }
+
+    #[test]
+    fn 每条管道必须先握手_被拒后不能调用业务() {
+        let send = |ready: &mut bool, id: u32, method: &str, params: Value| -> Value {
+            let req = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+            let bytes = handle_line(&serde_json::to_vec(&req).unwrap(), ready);
+            assert_eq!(bytes.last(), Some(&b'\n'));
+            let reply: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(reply["id"], id);
+            assert_eq!(reply["jsonrpc"], "2.0");
+            reply
+        };
+        let mut ready = false;
+        let denied = send(&mut ready, 1, "ping", json!({}));
+        assert!(denied["error"]["message"].as_str().unwrap().contains("v1.0"));
+        let reply = send(&mut ready, 0, "hello", client_hello(1, 7));
+        assert_eq!(reply["result"]["protocol"], json!({ "major": 1, "minor": 0 }));
+        assert_eq!(send(&mut ready, 2, "ping", json!({}))["result"]["ok"], true);
+        let mut other_pipe = false;
+        assert!(send(&mut other_pipe, 1, "ping", json!({}))["error"].is_object());
+        let rejected = send(&mut ready, 0, "hello", client_hello(2, 3));
+        assert_eq!(rejected["result"]["code"], "protocol_mismatch");
+        assert_eq!(rejected["result"]["protocol"], protocol());
+        assert!(send(&mut ready, 3, "ping", json!({}))["error"].is_object());
+    }
+
+    #[test]
+    fn dispatch_hello_经统一入口可用() {
+        let response = dispatch("hello", client_hello(1, 0)).unwrap();
+        assert_eq!(response["ok"], json!(true));
+    }
 }

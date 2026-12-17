@@ -1,14 +1,27 @@
-import { app } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import net from 'node:net'
 import { join, resolve } from 'node:path'
+import {
+  BRIDGE_PROTOCOL,
+  evaluateBridgeHello,
+  IPC,
+  type BridgeProtocolVersion,
+  type BridgeStatus,
+  type BridgeStatusEvent
+} from '@awp/core'
 import { createLogger } from '../logger'
 
 const log = createLogger('bridge')
 // 支持测试实例使用独立管道，避免两个 Electron 实例抢同一个 bridge
 const PIPE = process.env.AWP_BRIDGE_PIPE || '\\\\.\\pipe\\awp-agent-bridge'
 const CALL_TIMEOUT = 8000
+// 断线后单次退避最多 2s，首次拉起进程时再给命名管道少量就绪时间。
+export const RECONNECT_BACKOFF_MS = [300, 600, 1200, 2000] as const
+const PIPE_READY_DELAYS_MS = [100, 200, 400] as const
+const CONNECT_TIMEOUT_MS = 300
+const HELLO_TIMEOUT_MS = 1500
 
 interface Pending {
   resolve: (value: unknown) => void
@@ -32,6 +45,24 @@ export interface OverlayStateInfo {
   rect: { left: number; top: number; right: number; bottom: number }
 }
 
+interface ClientDeps {
+  connect: (pipe: string) => net.Socket
+  /** 省略时只管理管道。测试可以注入独立的进程、命名管道或内存 socket。 */
+  spawn?: () => ChildProcess | null
+}
+
+const productionDeps: ClientDeps = {
+  connect: (pipe) => net.connect(pipe),
+  spawn: () => {
+    const exe = bridgePath()
+    if (!exe) return null
+    return spawn(exe, ['--pipe', PIPE, '--parent', String(process.pid)], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+  }
+}
+
 function bridgePath(): string | null {
   const candidates = app.isPackaged
     ? [join(process.resourcesPath, 'agent-bridge.exe')]
@@ -42,34 +73,75 @@ function bridgePath(): string | null {
   return candidates.find((candidate) => existsSync(candidate)) ?? null
 }
 
-class BridgeClient {
+export class BridgeClient {
   private child: ChildProcess | null = null
   private socket: net.Socket | null = null
-  private buffer = ''
+  private disconnect: ((reason: string) => void) | null = null
   private nextId = 1
   private pending = new Map<number, Pending>()
   private starting: Promise<boolean> | null = null
-  /** 原生能力降级后的冷却截止时间；过了会自动再试，不再是永久失效 */
+  private reconnectAttempt = 0
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private unavailableUntil = 0
-  private static readonly RETRY_COOLDOWN = 30_000
+  private fatalReason: string | null = null
+  private shuttingDown = false
+  private negotiated: BridgeProtocolVersion | null = null
+  private statusEvent: BridgeStatusEvent | null = null
+  private readonly deps: ClientDeps
+  onStatusChange: ((status: BridgeStatus) => void) | null = null
+
+  constructor(deps: ClientDeps = productionDeps) {
+    this.deps = deps
+  }
+
+  getStatus(): BridgeStatus {
+    return this.statusEvent?.status ?? 'connecting'
+  }
+
+  /** 首次按需启动前为 null，供后挂载的渲染层获取快照。 */
+  getStatusEvent(): BridgeStatusEvent | null {
+    return this.statusEvent
+  }
+
+  getReconnectAttempt(): number {
+    return this.reconnectAttempt
+  }
+
+  getNegotiatedProtocol(): BridgeProtocolVersion | null {
+    return this.negotiated
+  }
+
+  getFatalReason(): string | null {
+    return this.fatalReason
+  }
+
+  private broadcastStatus(status: BridgeStatus, message: string): void {
+    const attempt = status === 'reconnecting' ? this.reconnectAttempt : null
+    const event = { status, attempt, message }
+    this.statusEvent = event
+    this.onStatusChange?.(status)
+    broadcastBridgeStatus(event)
+  }
 
   isAvailable(): boolean {
-    return this.socket !== null && !this.socket.destroyed
+    return this.negotiated !== null && this.socket !== null && !this.socket.destroyed
   }
 
-  /** 原生能力当前是否处于降级冷却期 */
   isUnavailable(): boolean {
-    return Date.now() < this.unavailableUntil
+    return this.shuttingDown || this.fatalReason !== null || Date.now() < this.unavailableUntil
   }
 
-  /** 手动解除降级（例如 bridge 被重新部署后立刻重试） */
   resetUnavailable(): void {
     this.unavailableUntil = 0
+    this.fatalReason = null
   }
 
-  private markUnavailable(reason: string): void {
-    this.unavailableUntil = Date.now() + BridgeClient.RETRY_COOLDOWN
-    log.warn('原生能力暂时降级', { reason, retryInMs: BridgeClient.RETRY_COOLDOWN })
+  private markUnavailable(reason: string, fatal = false): void {
+    this.reconnectAttempt = 0
+    if (fatal) this.fatalReason = reason
+    else this.unavailableUntil = Date.now() + 30_000 // 仅首次找不到桥时按需冷却
+    log.warn('桥接不可用', { reason })
+    this.broadcastStatus('unavailable', '桥接不可用：' + reason)
   }
 
   /** 心跳探测；bridge 不可用时返回 null，而不是抛未处理的拒绝 */
@@ -346,12 +418,6 @@ class BridgeClient {
     }
   }
 
-  /** 当前 bridge 进程 PID；变化说明 bridge 崩溃后重启 */
-  async bridgePid(): Promise<number | null> {
-    const result = await this.ping()
-    return result?.pid ?? null
-  }
-
   async windowFocus(hwnd: number): Promise<boolean> {
     if (!(await this.ensureStarted())) return false
     const result = await this.call<{ ok: boolean }>('window.focus', { hwnd })
@@ -396,105 +462,168 @@ class BridgeClient {
   }
 
   shutdown(): void {
-    this.rejectAll(new Error('bridge 已关闭'))
-    this.socket?.destroy()
-    this.socket = null
-    if (this.child) {
-      try {
-        this.child.kill()
-      } catch {
-        /* ignore */
-      }
-      this.child = null
-    }
+    this.shuttingDown = true
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
+    this.reconnectAttempt = 0
+    this.disconnect?.('bridge 已关闭')
+    this.statusEvent = { status: 'unavailable', attempt: null, message: '桥接已关闭' }
+    const child = this.child
+    this.child = null
+    child?.kill()
   }
 
+  /** 首次连接、并发 RPC 与定时重连共用一个入口。轮询或用户调用不能跳过退避。 */
   private async ensureStarted(): Promise<boolean> {
+    if (this.isUnavailable() || this.reconnectTimer) return false
     if (this.isAvailable()) return true
-    if (this.isUnavailable()) return false
-    if (this.starting) return this.starting
-
-    this.starting = this.start()
-    const ok = await this.starting
-    this.starting = null
-    return ok
-  }
-
-  private async start(): Promise<boolean> {
-    const exe = bridgePath()
-    if (!exe) {
-      this.markUnavailable('未找到 agent-bridge.exe，原生能力降级为 taskkill')
+    // destroy 到 close 之间也可能有 RPC。先让旧连接失效，不能带着旧的协商结果开新管道。
+    if (this.socket?.destroyed) {
+      this.disconnect?.('bridge 连接断开')
       return false
     }
+    if (!this.starting) {
+      this.starting = this.start().finally(() => { this.starting = null })
+    }
+    return this.starting
+  }
 
-    log.info('启动 agent-bridge', { exe })
-    const child = spawn(exe, ['--pipe', PIPE, '--parent', String(process.pid)], {
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe']
-    })
+  private watchChild(child: ChildProcess): void {
     this.child = child
     child.stdout?.setEncoding('utf8')
     child.stderr?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => log.debug(`bridge stdout: ${chunk.trim()}`))
-    child.stderr?.on('data', (chunk: string) => log.debug(`bridge stderr: ${chunk.trim()}`))
-    child.on('exit', (code) => {
-      log.warn('agent-bridge 退出', { code })
-      this.rejectAll(new Error(`agent-bridge exited: ${code}`))
-      this.socket = null
+    child.stdout?.on('data', (chunk: string) => log.debug('bridge stdout: ' + chunk.trim()))
+    child.stderr?.on('data', (chunk: string) => log.debug('bridge stderr: ' + chunk.trim()))
+    const exited = (reason: string): void => {
+      if (this.child !== child) return // 迟到的 exit 不能关闭新进程的 socket
       this.child = null
-    })
-    child.on('error', (error) => {
-      log.warn('agent-bridge 启动失败', { error: String(error) })
-      this.markUnavailable('bridge 启动失败')
-    })
-
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      if (await this.tryConnect()) return true
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      log.warn(reason)
+      this.disconnect?.(reason)
+      // close 先到时已有定时器，启动阶段则由 start 收口。
+      if (!this.starting) this.scheduleReconnect()
     }
-    log.warn('agent-bridge 连接超时')
-    this.markUnavailable('bridge 连接超时')
+    child.once('exit', (code, signal) => exited('agent-bridge 退出：' + (signal ?? code)))
+    child.on('error', (error) => exited('agent-bridge 启动失败：' + error.message))
+  }
+
+  private async start(): Promise<boolean> {
+    if (!this.reconnectAttempt) this.broadcastStatus('connecting', '桥接连接中…')
+    let reason = '无法连接 agent-bridge 管道'
+    try {
+      // 仅进程退出才重新 spawn。单纯的管道断开绝不能杀掉仍持有 Job Object 的桥。
+      const launching = !this.child && !!this.deps.spawn
+      if (launching) {
+        const child = this.deps.spawn?.()
+        if (!child) {
+          if (this.reconnectAttempt) {
+            this.scheduleReconnect()
+            return false
+          }
+          this.markUnavailable('未找到 agent-bridge.exe，进程终止将回退到 taskkill。')
+          return false
+        }
+        this.watchChild(child)
+      }
+      const child = this.child
+      for (let i = 0; ; i++) {
+        const result = await this.tryConnect()
+        if (result === 'ready') return this.isAvailable()
+        // 只有新进程的管道尚未就绪才短暂探测。hello 超时直接进入下一轮退避。
+        if (!launching || result !== 'not-listening' || i >= PIPE_READY_DELAYS_MS.length) break
+        if (this.shuttingDown || child !== this.child) break
+        await new Promise((resolve) => setTimeout(resolve, PIPE_READY_DELAYS_MS[i]))
+        if (this.shuttingDown || child !== this.child) break
+      }
+    } catch (error) {
+      reason = String(error)
+      log.warn('bridge 连接失败', { reason })
+    }
+    if (!this.shuttingDown && !this.fatalReason) {
+      if (this.reconnectAttempt || this.deps.spawn) this.scheduleReconnect()
+      else this.markUnavailable(reason)
+    }
     return false
   }
 
-  private tryConnect(): Promise<boolean> {
-    return new Promise((resolve) => {
-      const socket = net.connect(PIPE)
-      const timer = setTimeout(() => {
-        socket.destroy()
-        resolve(false)
-      }, 300)
-
-      socket.once('connect', () => {
-        clearTimeout(timer)
-        this.socket = socket
-        socket.setEncoding('utf8')
-        socket.on('data', (chunk: string) => this.onData(chunk))
-        socket.on('close', () => {
-          if (this.socket === socket) this.socket = null
-          this.rejectAll(new Error('bridge 连接断开'))
-        })
-        socket.on('error', () => {
-          if (this.socket === socket) this.socket = null
-        })
-        resolve(true)
-      })
-      socket.once('error', () => {
-        clearTimeout(timer)
-        resolve(false)
-      })
-    })
+  private scheduleReconnect(): void {
+    if (this.isUnavailable() || this.reconnectTimer || this.isAvailable()) return
+    const attempt = ++this.reconnectAttempt
+    const delay = RECONNECT_BACKOFF_MS[Math.min(attempt - 1, RECONNECT_BACKOFF_MS.length - 1)]
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      void this.ensureStarted()
+    }, delay)
+    this.reconnectTimer.unref?.()
+    log.warn('桥接重连中', { attempt, delayMs: delay })
+    this.broadcastStatus('reconnecting', `桥接重连中（第 ${attempt} 次）…`)
   }
 
-  private onData(chunk: string): void {
-    this.buffer += chunk
-    let index = this.buffer.indexOf('\n')
-    while (index >= 0) {
-      const line = this.buffer.slice(0, index).trim()
-      this.buffer = this.buffer.slice(index + 1)
-      if (line) this.handleLine(line)
-      index = this.buffer.indexOf('\n')
-    }
+  private tryConnect(): Promise<'ready' | 'not-listening' | 'closed'> {
+    return new Promise((resolve) => {
+      const socket = this.deps.connect(PIPE)
+      this.socket = socket
+      let buffer = '' // 每条管道独立分帧，不能把旧连接的半行拼到新 hello 上
+      let connected = false
+      let timer = setTimeout(() => close('bridge 管道连接超时'), CONNECT_TIMEOUT_MS)
+      const close = (reason: string): void => {
+        if (this.socket !== socket) return
+        clearTimeout(timer)
+        const wasReady = this.negotiated !== null
+        this.socket = null
+        this.disconnect = null
+        this.negotiated = null
+        this.rejectAll(new Error(reason)) // 进行中的调用只失败一次，绝不重放
+        socket.destroy()
+        resolve(connected ? 'closed' : 'not-listening')
+        if (wasReady) this.scheduleReconnect()
+      }
+      this.disconnect = close
+      socket.on('error', (error) => close(error.message))
+      socket.once('close', () => close('bridge 连接断开'))
+      socket.once('connect', () => {
+        if (this.socket !== socket) return
+        connected = true
+        clearTimeout(timer)
+        timer = setTimeout(() => close('bridge hello 握手超时'), HELLO_TIMEOUT_MS)
+        socket.setEncoding('utf8')
+        socket.on('data', (chunk: string) => {
+          if (this.socket !== socket) return
+          buffer += chunk
+          let index: number
+          while (this.socket === socket && (index = buffer.indexOf('\n')) >= 0) {
+            const line = buffer.slice(0, index).trim()
+            buffer = buffer.slice(index + 1)
+            if (!line) continue
+            if (this.negotiated) {
+              this.handleLine(line)
+              continue
+            }
+            let reply: unknown
+            try {
+              reply = JSON.parse(line)
+            } catch {
+              // 非法首包与缺失版本一样，必须明确拒绝。
+              reply = null
+            }
+            const verdict = evaluateBridgeHello(reply)
+            if (!verdict.ok) {
+              close(verdict.message)
+              this.markUnavailable(verdict.message, true)
+              return
+            }
+            clearTimeout(timer)
+            this.negotiated = verdict.protocol
+            log.info('bridge 握手成功', { protocol: verdict.protocol, attempt: this.reconnectAttempt })
+            this.reconnectAttempt = 0
+            this.broadcastStatus('connected', '桥接已连接')
+            resolve('ready')
+          }
+        })
+        socket.write(JSON.stringify({
+          jsonrpc: '2.0', id: 0, method: 'hello', params: { protocol: BRIDGE_PROTOCOL }
+        }) + '\n')
+      })
+    })
   }
 
   private handleLine(line: string): void {
@@ -511,13 +640,13 @@ class BridgeClient {
       clearTimeout(pending.timer)
       if (message.error) pending.reject(new Error(message.error.message ?? 'bridge error'))
       else pending.resolve(message.result)
-    } catch (error) {
-      log.debug('bridge 返回非法 JSON', { line, error: String(error) })
+    } catch {
+      log.debug('bridge 返回非法 JSON')
     }
   }
 
   private call<T>(method: string, params?: Record<string, unknown>): Promise<T> {
-    if (!this.socket) return Promise.reject(new Error('bridge 未连接'))
+    if (!this.isAvailable()) return Promise.reject(new Error(this.fatalReason ?? 'bridge 未连接'))
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -539,6 +668,15 @@ class BridgeClient {
       pending.reject(error)
     }
     this.pending.clear()
+  }
+}
+
+/** 把桥接状态广播给渲染层（复用 evtEmbedHint 通道；sessionId 为空串表示全局状态） */
+function broadcastBridgeStatus(event: BridgeStatusEvent): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+      win.webContents.send(IPC.evtEmbedHint, { sessionId: '', reason: 'bridge-status', bridge: event })
+    }
   }
 }
 
