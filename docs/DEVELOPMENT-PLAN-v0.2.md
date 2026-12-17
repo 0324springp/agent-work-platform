@@ -264,7 +264,7 @@
 | P2-3 | 安装 / 升级 / 卸载回归矩阵 | `docs/RELEASE-CHECKLIST.md` §3（当前全未勾） | 4 种环境：Win10 1809 / Win11 24H2 / Win11 开 Smart App Control / 装有杀软。每种跑：安装 → 首启 → 建会话 → 覆盖升级 → 卸载 → 数据残留检查 |
 | P2-4 | bridge 协议版本协商 + 自动重连 | `apps/desktop/src/main/bridge/client.ts`、`native/agent-bridge/src/main.rs` | ✅ **已完成（2026-12-17）**：每条管道先协商协议 1.0，同主版本兼容。异常退出后按 300/600/1200/2000 ms 封顶退避自动重连，状态复用体检栏和降级提示。只恢复通道，嵌入退回 L2。见 [维护说明与 30 秒强杀回归](../native/agent-bridge/README.md) |
 | P2-5 | 迁移前备份与失败回滚 | `apps/desktop/src/main/db/migrate.ts`、`migrations.ts` | 【现状】迁移自愈已有（`migrations.test.ts` 覆盖）；需补"迁移前自动备份 + 迁移失败自动回滚" |
-| P2-6 | 首次运行的隐私告知 | 设置 / 首次运行向导 | ✅ **已完成（2026-12-16）**：向导新增「数据与隐私」第一步（复用 `onboarding.ts` 状态机与 `awp.onboarding.v1` 持久化，`privacyDecided/privacyAccepted` 随选择落盘，点 ✕ 不算选择、未决定前每次启动都会再告知）；主进程加 `archive.enabled` 总开关（**默认关，opt-in**），关闭即停止读取第三方会话文件并清空已导入的归档数据（`apps/desktop/src/main/privacy.ts`）；告知文案的读取清单从 `AGENT_MANIFESTS` 的 `discover` 配置生成（`PrivacyNotice.tsx`），规范文案下沉到 `packages/core/src/privacy.ts`（`PRIVACY_COPY`），产品内两处入口共用同一组件，与 `PRIVACY.md` 的一致性由 `tests/privacy-notice.test.ts` 逐字断言（改一边不另一边会直接测试失败）；设置 → 隐私 可随时回看与修改 |
+| P2-6 | 首次运行的隐私告知 | 设置 / 首次运行向导 | ✅ **已完成（2026-12-17 调整）**：归档读取默认开启，首次须明确同意后才开始读取。`archive.enabled` 记录偏好，`archive.consent` 记录授权。拒绝后停止扫描和监听，清空已导入的归档与增量标记，重启保持关闭，只有在 设置 → 隐私 手动开启才恢复。旧版向导的明确拒绝也保留。文案、读取清单和测试见 §5.3。 |
 | P2-7 | 配置导出 / 导入（纯本地） | 新增 | 【建议】补"无账号无后端"的刚需：换机后不用重配工作区与偏好。纯本地 JSON，不涉及云同步 |
 
 > **【不做】P2-4 不含**：CLI 会话跨进程恢复（N10）、多开多实例（见 §3.5 推迟清单）、"自动安装第三方 Agent"。
@@ -292,7 +292,7 @@
 | P2-3 | 3–5 | 4 环境 × 矩阵 + 记录；需准备 4 台环境（含 Smart App Control 开启），环境准备本身是隐性成本 |
 | P2-4 | 2–3 | bridge 协议加版本字段 + 重连；【现状】`bridge/client.ts` 已有超时与崩溃降级逻辑可复用 |
 | P2-5 | 1–2 | 迁移事务化已有（`docs/ROADMAP.md` M2 第 12 条），加备份/回滚 |
-| P2-6 | 0.5–1 | 单次告知弹窗 + 偏好开关 |
+| P2-6 | 0.5–1 | 首次明确选择、授权持久化与偏好开关 |
 | P2-7 | 1–2 | 纯本地 JSON 导入导出 |
 | **合计** | **11–17 人日** | 约 3–4 自然周（单人） |
 
@@ -304,7 +304,7 @@
 | 示例工作区增加体积与困惑 | 降级为"演示模式"（桩 Agent，不落盘） |
 | 4 种测试环境凑不齐 | 先跑 2 种（Win10 1809 + Win11 24H2），Smart App Control 与杀软场景延后，但**必须在 Release 说明中标注未验证** |
 | bridge 自动重连引入竞态 | 只重连 bridge 通道，不自动恢复进行中的窗口嵌入（降级回 L2 缩略图） |
-| 首次告知弹窗被当成打扰 | 只在首次运行出现一次，可永久关闭 |
+| 首次告知弹窗被当成打扰 | 明确选择后不再重复告知。跳过或点 ✕ 暂不读取，下次启动再问 |
 
 ---
 
@@ -586,7 +586,11 @@
 
 ### 5.3 唯一需要额外动作的：首次运行的告知
 
-【现状】目前对"会读取各 Agent 的会话文件"的披露只在静态文档 `PRIVACY.md` 里。【建议】在 P2-6 把它落成**首次运行的一次显式告知 + 可关闭的开关**（例如"归档扫描"总开关），这在面向陌生用户的分发场景下是合理且成本很低的动作。
+【现状】P2-6 已在首次运行向导的「数据与隐私」和 设置 → 隐私 共用 `PrivacyNoticeBody`。归档读取默认开启，首次同意后当场导入，以后启动时自动读取。未表态时不扫描、监听或导入第三方会话及 WorkBuddy 快照，手动导入也受同一授权判断约束。拒绝后保持关闭，直到用户在设置里手动开启。
+
+主进程把 `archive.enabled` 和 `archive.consent` 一起写入 SQLite。旧版 `awp.onboarding.v1` 里 `privacyDecided=true` 的明确选择在缺少主进程决定时迁移一次，旧开关为 0 时保留关闭。只有旧开关 1、没有向导选择的记录需补一次确认。跳过或点 ✕ 不构成授权。
+
+读取清单来自 Agent manifest 的 `discover`，规范文案来自 `packages/core/src/privacy.ts` 的 `PRIVACY_COPY`。运行 `node scripts/update-privacy.mjs` 重新生成 `PRIVACY.md` 中的四节，`tests/privacy-notice.test.ts` 逐字校验。
 
 ### 5.4 如果未来要做在线能力，会触发什么（触发清单）
 
