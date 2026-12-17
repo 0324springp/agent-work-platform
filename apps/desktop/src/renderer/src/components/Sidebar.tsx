@@ -59,6 +59,7 @@ export function Sidebar({
     workspaces,
     sessions,
     agents,
+    bridgeStatus,
     activeId,
     createSession,
     addWorkspace,
@@ -259,6 +260,16 @@ export function Sidebar({
           <span className="ml-1 text-[10px] text-slate-600">
             {agents.filter((a) => a.available).length}/{agents.length}
           </span>
+          {bridgeStatus && (
+            <span
+              role="status"
+              title={bridgeStatus.message}
+              className={cn('ml-2 text-[10px]',
+                bridgeStatus.status === 'connected' ? 'text-emerald-400' : 'text-amber-300')}
+            >
+              {bridgeStatus.status === 'unavailable' ? '桥接不可用' : bridgeStatus.message}
+            </span>
+          )}
         </button>
         <button
           type="button"

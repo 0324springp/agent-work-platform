@@ -6,6 +6,7 @@ import {
   DEFAULT_TERMINAL_PREFS,
   decodeConfirmRequired,
   type AgentRuntime,
+  type BridgeStatusEvent,
   type ConfirmRequestPayload,
   type GateSettings,
   type AppearanceMode,
@@ -36,6 +37,7 @@ interface AppState {
   notificationPrefs: NotificationPrefs
   /** 自动更新状态（主进程推送） */
   updateState: UpdateState | null
+  bridgeStatus: BridgeStatusEvent | null
   /** 能力闸门开关（当前生效值） */
   gateSettings: GateSettings
   /** P2-6：归档数据读取是否开启（首次运行告知里的选择，默认关） */
@@ -114,6 +116,7 @@ export const useApp = create<AppState>((set, get) => ({
   launchAtLogin: false,
   notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   updateState: null,
+  bridgeStatus: null,
   gateSettings: { ...DEFAULT_GATE_SETTINGS },
   archiveEnabled: false,
   diagnosticsPath: null,
@@ -126,6 +129,13 @@ export const useApp = create<AppState>((set, get) => ({
       // 主进程随时可能推送更新状态（发现新版本 / 下载完成 / 检查失败）
       if (!unsubscribeUpdate) {
         unsubscribeUpdate = window.awp.onUpdate((state) => set({ updateState: state }))
+        // 接管遗留窗口可能在 renderer 加载前就已握手。先订阅，较晚返回的快照不覆盖新事件。
+        window.awp.onEmbedHint(({ bridge }) => {
+          if (bridge) set({ bridgeStatus: bridge })
+        })
+        void window.awp.app.info().then(({ bridge }) => {
+          if (bridge && !get().bridgeStatus) set({ bridgeStatus: bridge })
+        }).catch((error) => set({ error: String(error) }))
       }
       const [
         agents,

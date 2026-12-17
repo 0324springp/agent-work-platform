@@ -46,6 +46,7 @@ import type {
   GateSettingsPatchInput
 } from './ipc'
 import type { GateSettings } from './gate'
+import type { EmbedHintEvent } from './bridge-protocol'
 
 /** 会话等待状态变化事件 */
 export interface SessionWaitingEvent {
@@ -177,7 +178,7 @@ export interface AwpApi {
   onActivityNew(callback: (event: ActivityEvent) => void): () => void
   onChangesChanged(callback: () => void): () => void
   onEmbedLost(callback: (event: { sessionId: string; reason: string }) => void): () => void
-  onEmbedHint(callback: (event: { sessionId: string; reason: string }) => void): () => void
+  onEmbedHint(callback: (event: EmbedHintEvent) => void): () => void
   onArchiveChanged(callback: () => void): () => void
   onArchiveProgress(callback: (status: ArchiveStatus) => void): () => void
   onSessionWaiting(

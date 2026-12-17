@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SessionRecord } from '@awp/core'
 import { cn } from '@awp/ui'
-import { findAgent, findWorkspace, useApp } from '../store'
+import { findAgent, findWorkspace, runConfirmed, useApp } from '../store'
 import { STATUS_LABEL, StatusDot } from './StatusDot'
 
 type ThumbState = 'idle' | 'live' | 'unavailable'
@@ -20,12 +20,21 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
   const [mode, setMode] = useState<PreviewMode>('thumbnail')
   const [notice, setNotice] = useState<string | null>(null)
   const [relaunchAvailable, setRelaunchAvailable] = useState(false)
-  const [embedRetry, setEmbedRetry] = useState(0)
+  const bridgeStatus = useApp((state) => state.bridgeStatus)
+  const offline = bridgeStatus?.status === 'reconnecting' || bridgeStatus?.status === 'unavailable'
+  const embedIntent = useRef(0)
+  const [embedding, setEmbedding] = useState(false)
 
   useEffect(() => {
     const off = window.awp.onEmbedLost((event) => {
       if (event.sessionId !== session.id) return
       setEmbedState('unavailable')
+      if (event.reason === 'bridge-unavailable') {
+        setMode('thumbnail')
+        setRelaunchAvailable(false)
+        setNotice('桥接中断，已切回只读缩略图。连接恢复后可手动点「嵌入窗口」。')
+        return
+      }
       setNotice(
         '目标应用自行解除了窗口嵌入（Qoder 0.5.7 已知行为）。可点「重新嵌入」再试，或切回缩略图。'
       )
@@ -36,6 +45,14 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
   // 浮层回退（目标应用仍以旧参数启动）：提示可以带新参数重启应用
   useEffect(() => {
     const off = window.awp.onEmbedHint((event) => {
+      if (event.bridge && ['reconnecting', 'unavailable'].includes(event.bridge.status)) {
+        // 即使异步确认框尚未关闭，也撤销断线前的嵌入请求。
+        embedIntent.current++
+        setEmbedding(false)
+        setMode('thumbnail')
+        setRelaunchAvailable(false)
+        return
+      }
       if (event.sessionId !== session.id || event.reason !== 'overlay-dcomp') return
       setRelaunchAvailable(true)
       setNotice(
@@ -45,13 +62,12 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
     return off
   }, [session.id])
 
-  /** 手动触发一次重绘：Chromium 窗口嵌入后偶发首帧黑屏时使用 */
-  const refreshPreview = (): void => {
+  const previewBounds = () => {
     const element = previewRef.current
     if (!element) return
     const rect = element.getBoundingClientRect()
     if (rect.width < 2 || rect.height < 2) return
-    const payload = {
+    return {
       sessionId: session.id,
       x: rect.left,
       y: rect.top,
@@ -61,14 +77,45 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight
     }
+  }
+
+  // 只有显式点击才能创建 L3 绑定。观察器和重绘永远只发 embedUpdate。
+  const startEmbed = async (): Promise<void> => {
+    const payload = previewBounds()
+    if (!payload || offline || embedding) return
+    const intent = ++embedIntent.current
+    setEmbedding(true)
+    setNotice(null)
+    try {
+      const ok = await runConfirmed(() => intent === embedIntent.current
+        ? window.awp.sessions.embedStart(payload)
+        : Promise.resolve(false))
+      if (intent !== embedIntent.current) return
+      if (!ok) throw new Error('窗口嵌入失败，请稍后重试。')
+      setMode('embed')
+      setEmbedState('live')
+    } catch (error) {
+      if (intent !== embedIntent.current) return
+      setMode('thumbnail')
+      setNotice(String(error))
+    } finally {
+      if (intent === embedIntent.current) setEmbedding(false)
+    }
+  }
+
+  const refreshPreview = (): void => {
+    const payload = previewBounds()
+    if (!payload) return
     if (mode === 'embed') {
       void window.awp.sessions
         .embedUpdate(payload)
         .then((ok) => setEmbedState(ok ? 'live' : 'unavailable'))
+        .catch(() => setEmbedState('unavailable'))
     } else {
       void window.awp.sessions
         .thumbUpdate(payload)
         .then((ok) => setThumbState(ok ? 'live' : 'unavailable'))
+        .catch(() => setThumbState('unavailable'))
     }
   }
 
@@ -79,7 +126,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
     let disposed = false
     let frame = 0
 
-    if (mode !== 'thumbnail' || !visible || !running || !session.hwnd) {
+    if (offline || embedding || mode !== 'thumbnail' || !visible || !running || !session.hwnd) {
       setThumbState('idle')
       void window.awp.sessions.thumbUnbind(session.id)
       return () => {
@@ -141,7 +188,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
       mql.removeEventListener('change', onDprChange)
       void window.awp.sessions.thumbUnbind(session.id)
     }
-  }, [mode, session.id, session.hwnd, running, visible])
+  }, [mode, session.id, session.hwnd, running, visible, offline, embedding])
 
   useEffect(() => {
     const element = previewRef.current
@@ -150,7 +197,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
     let disposed = false
     let frame = 0
 
-    if (mode !== 'embed' || !running || !session.hwnd) {
+    if (offline || mode !== 'embed' || !running || !session.hwnd) {
       setEmbedState('idle')
       void window.awp.sessions.embedDetach(session.id)
       return () => {
@@ -218,11 +265,12 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
       document.removeEventListener('scroll', schedule, true)
       // 不在这里 detach：切换会话时由上面的 visible 分支隐藏窗口
     }
-  }, [mode, session.id, session.hwnd, running, visible, embedRetry])
+  }, [mode, session.id, session.hwnd, running, visible, offline])
 
   // 组件真正卸载（会话被移除）时才解除嵌入并还原目标窗口
   useEffect(() => {
     return () => {
+      embedIntent.current++
       void window.awp.sessions.embedDetach(session.id)
     }
   }, [session.id])
@@ -261,8 +309,8 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
             <span className="ml-auto flex gap-2">
               <button
                 type="button"
-                disabled={!running || !session.hwnd}
-                onClick={() => setMode(mode === 'embed' ? 'thumbnail' : 'embed')}
+                disabled={!running || !session.hwnd || offline || embedding}
+                onClick={() => mode === 'embed' ? setMode('thumbnail') : void startEmbed()}
                 className={cn(
                   'rounded-md px-2.5 py-1 transition-colors',
                   mode === 'embed'
@@ -272,7 +320,7 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                       : 'cursor-not-allowed bg-[var(--bg-button)] text-slate-600'
                 )}
               >
-                {mode === 'embed' ? '缩略图模式' : '嵌入窗口'}
+                {embedding ? '嵌入中…' : mode === 'embed' ? '缩略图模式' : '嵌入窗口'}
               </button>
               <button
                 type="button"
@@ -320,9 +368,9 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
               )}
             </span>
           </div>
-          {notice && (
+          {(offline || notice) && (
             <div className="mt-2 flex items-center gap-2 rounded-md border border-[var(--border-danger)] bg-[var(--bg-danger-soft)] px-2.5 py-1.5 text-[11px] text-rose-200">
-              <span className="min-w-0 flex-1">{notice}</span>
+              <span className="min-w-0 flex-1">{offline ? bridgeStatus.message : notice}</span>
               {relaunchAvailable && (
                 <button
                   type="button"
@@ -339,16 +387,14 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
               {mode === 'embed' && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setNotice(null)
-                    setEmbedRetry((value) => value + 1)
-                  }}
+                  disabled={offline || embedding}
+                  onClick={() => void startEmbed()}
                   className="shrink-0 rounded bg-[var(--bg-danger)] px-1.5 py-0.5 text-rose-200 hover:bg-[var(--bg-danger-hover)]"
                 >
                   重新嵌入
                 </button>
               )}
-              <button
+              {mode === 'embed' && <button
                 type="button"
                 onClick={() => {
                   setNotice(null)
@@ -357,14 +403,14 @@ export function WindowPane({ session, visible }: { session: SessionRecord; visib
                 className="shrink-0 rounded bg-[var(--bg-button)] px-1.5 py-0.5 text-slate-300 hover:bg-[var(--bg-button-hover)]"
               >
                 切回缩略图
-              </button>
-              <button
+              </button>}
+              {!offline && <button
                 type="button"
                 onClick={() => setNotice(null)}
                 className="shrink-0 text-rose-400 hover:text-rose-200"
               >
                 ✕
-              </button>
+              </button>}
             </div>
           )}
         </div>

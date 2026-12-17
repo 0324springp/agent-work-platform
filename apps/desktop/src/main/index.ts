@@ -88,6 +88,10 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     openDb()
+    bridge.onStatusChange = (status) => {
+      embedManager.onBridgeStatus(status)
+      if (status === 'reconnecting' || status === 'unavailable') thumbnailManager.invalidate()
+    }
     // 先取出仍标记 running 的会话，再统一收敛；GUI 会话随后按 pid/hwnd 尝试接管
     const previouslyRunning = listSessions().filter((session) => session.status === 'running')
     const reconciled = reconcileRunningSessions()

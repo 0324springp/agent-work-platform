@@ -117,6 +117,7 @@ export default function App() {
     openIds,
     activeId,
     sessions,
+    bridgeStatus,
     error,
     setError,
     applySessionsChanged,
@@ -125,6 +126,10 @@ export default function App() {
     appearance,
     view
   } = useApp()
+  const [dismissedBridge, setDismissedBridge] = useState<typeof bridgeStatus>(null)
+  const bridgeWarning = bridgeStatus?.status === 'unavailable' && bridgeStatus !== dismissedBridge
+    ? bridgeStatus.message
+    : null
   const [doctor, setDoctor] = useState(false)
   const [settings, setSettings] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
@@ -319,12 +324,12 @@ export default function App() {
       {quickOpen && <QuickDispatch onClose={() => setQuickOpen(false)} />}
       <ConfirmDialog />
 
-      {error && (
+      {(error || bridgeWarning) && (
         <div className="fixed bottom-4 left-1/2 z-50 max-w-[640px] -translate-x-1/2 rounded-lg border border-[var(--border-danger)] bg-[var(--bg-danger-soft)] px-4 py-2.5 text-[12px] text-rose-200 shadow-xl">
-          {error}
+          {error || bridgeWarning}
           <button
             type="button"
-            onClick={() => setError(null)}
+            onClick={() => error ? setError(null) : setDismissedBridge(bridgeStatus)}
             className="ml-3 text-rose-400 hover:text-rose-200"
           >
             ✕

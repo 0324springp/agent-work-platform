@@ -1,5 +1,5 @@
 import { BrowserWindow } from 'electron'
-import { IPC, type SessionRecord, type ThumbRectInput } from '@awp/core'
+import { IPC, type BridgeStatus, type SessionRecord, type ThumbRectInput } from '@awp/core'
 import {
   bridge,
   type EmbedStateInfo,
@@ -44,13 +44,47 @@ class EmbedManager {
   private parentHwnd = 0
   private bindings = new Map<string, EmbedBinding>()
   private pending = new Map<string, Promise<boolean>>()
+  /** 原生操作可能已改变窗口但尚未回包，发起前先保存一份可用于解除嵌入的快照。 */
+  private attaching = new Map<string, EmbedBinding>()
   /** 渲染层期望的可见性；切换会话时为 false，用于处理「嵌入尚未完成就切走」的竞态 */
   private requested = new Map<string, boolean>()
   private clientSize: { width: number; height: number } | null = null
   private healthTimer: ReturnType<typeof setInterval> | null = null
-  private bridgePid: number | null = null
-  /** bridge 曾经不可达；用于避免重复广播降级事件 */
-  private bridgeLost = false
+  private generation = 0
+  private interrupted = new Map<string, EmbedBinding>()
+  private cleanup: Promise<void> = Promise.resolve()
+
+  /** P2-4：断线立刻撤销 L3 意图，不等 2s 心跳。旧的异步检查也不能跨连接重新 attach。 */
+  onBridgeStatus(status: BridgeStatus): void {
+    if (status === 'connected') {
+      if (this.interrupted.size) this.cleanup = this.releaseInterrupted(this.generation)
+      return
+    }
+    if (status === 'connecting') return
+    this.generation++
+    this.stopHealthCheck()
+    for (const [id, binding] of this.bindings) this.interrupted.set(id, binding)
+    for (const [id, binding] of this.attaching) this.interrupted.set(id, binding)
+    const sessions = new Set([...this.bindings.keys(), ...this.pending.keys(), ...this.attaching.keys()])
+    this.attaching.clear()
+    this.bindings.clear()
+    this.pending.clear()
+    this.requested.clear()
+    for (const id of sessions) broadcastEmbedLost(id, 'bridge-unavailable')
+  }
+
+  /** 只把幸存的外部窗口还给桌面。PID 或父窗口改变时绝不操作复用的 HWND。 */
+  private async releaseInterrupted(generation: number): Promise<void> {
+    for (const [id, binding] of this.interrupted) {
+      const info = await bridge.windowInfo(binding.targetHwnd)
+      if (generation !== this.generation) return
+      if (info?.exists && binding.pid && info.pid === binding.pid && info.parent === this.parentHwnd) {
+        await this.restoreOriginal(binding)
+        if (generation !== this.generation) return
+      }
+      this.interrupted.delete(id)
+    }
+  }
 
   attach(window: BrowserWindow): void {
     this.window = window
@@ -80,12 +114,15 @@ class EmbedManager {
 
   async embed(session: SessionRecord, input: ThumbRectInput): Promise<boolean> {
     if (!this.window || !this.parentHwnd || !session.hwnd) return false
+    const generation = this.generation
+    await this.cleanup
+    if (generation !== this.generation || !bridge.isAvailable()) return false
     this.requested.set(session.id, true)
     const pending = this.pending.get(session.id)
     if (pending) return pending
 
     const task = this.doEmbed(session, input).finally(() => {
-      this.pending.delete(session.id)
+      if (this.pending.get(session.id) === task) this.pending.delete(session.id)
     })
     this.pending.set(session.id, task)
     return task
@@ -93,10 +130,12 @@ class EmbedManager {
 
   private async doEmbed(session: SessionRecord, input: ThumbRectInput): Promise<boolean> {
     if (!session.hwnd) return false
+    const generation = this.generation
     // 嵌入与 DWM 缩略图互斥，避免原生子窗口和浮层叠在一起
     await thumbnailManager.unbind(session.id)
 
     const rect = this.toPhysical(input, await this.getClientSize(input))
+    if (generation !== this.generation) return false
     const existing = this.bindings.get(session.id)
     if (existing && existing.targetHwnd === session.hwnd) {
       existing.rect = rect
@@ -106,7 +145,8 @@ class EmbedManager {
       if (ok) await this.setBindingVisible(existing, true)
       return ok
     }
-    if (existing) await this.detach(session.id)
+    if (existing) await this.detachBinding(existing)
+    if (generation !== this.generation) return false
 
     const binding = await this.attachBinding(
       session.id,
@@ -124,6 +164,7 @@ class EmbedManager {
       })
       return false
     }
+    if (generation !== this.generation) return false
     this.bindings.set(session.id, binding)
     this.startHealthCheck()
     // 子窗口嵌入可能踩到 DComp 判定时序坑：窗口刚起来时还没有 WS_EX_NOREDIRECTIONBITMAP，
@@ -156,8 +197,9 @@ class EmbedManager {
     rect: Rect,
     active = true
   ): Promise<EmbedBinding | null> {
+    const generation = this.generation
     const info = await bridge.windowInfo(hwnd)
-    if (info && info.exists === false) return null
+    if (!info?.exists || generation !== this.generation) return null
     const exstyle = info?.exstyle ?? 0
     const dcomp = (exstyle & WS_EX_NOREDIRECTIONBITMAP) !== 0
     const kind: EmbedKind = dcomp ? 'overlay' : 'child'
@@ -171,31 +213,28 @@ class EmbedManager {
       })
     }
 
-    const original =
-      kind === 'overlay'
-        ? await bridge.overlayAttach({
-            parentHwnd: this.parentHwnd,
-            targetHwnd: hwnd,
-            ...rect
-          })
-        : await bridge.embedWindow({
-            parentHwnd: this.parentHwnd,
-            targetHwnd: hwnd,
-            ...rect
-          })
-    if (!original) return null
-    if (kind === 'overlay') {
-      await bridge.overlayRaise(hwnd, true)
+    const { style, parent } = info
+    const binding: EmbedBinding = {
+      sessionId, pid: ownerPid, targetHwnd: hwnd, rect, visible: active, active, kind, original: null
     }
-    return {
-      sessionId,
-      pid: ownerPid,
-      targetHwnd: hwnd,
-      rect,
-      visible: active,
-      active,
-      kind,
-      original
+    if (info.rect && style !== undefined && parent !== undefined && info.exstyle !== undefined) {
+      const saved = { style, exstyle, rect: info.rect }
+      binding.original = kind === 'overlay'
+        ? { ...saved, originalOwner: parent }
+        : { ...saved, originalParent: parent }
+    }
+    this.attaching.set(sessionId, binding)
+    try {
+      const params = { parentHwnd: this.parentHwnd, targetHwnd: hwnd, ...rect }
+      const original = kind === 'overlay'
+        ? await bridge.overlayAttach(params)
+        : await bridge.embedWindow(params)
+      if (!original || generation !== this.generation) return null
+      binding.original = original
+      if (kind === 'overlay') await bridge.overlayRaise(hwnd, true)
+      return generation === this.generation ? binding : null
+    } finally {
+      if (this.attaching.get(sessionId) === binding) this.attaching.delete(sessionId)
     }
   }
 
@@ -229,16 +268,19 @@ class EmbedManager {
         const rect = binding.rect
         const pid = binding.pid
         const hwnd = binding.targetHwnd
+        const generation = this.generation
         await this.detach(binding.sessionId)
+        if (this.generation !== generation) return
         const next = await this.attachBinding(binding.sessionId, pid, hwnd, rect, wasActive)
-        if (next) {
+        if (next && this.generation === generation) {
           this.bindings.set(binding.sessionId, next)
+          this.startHealthCheck()
           // 恢复渲染层的可见意图：查询期间用户可能已切走会话
           const requested = this.requested.get(binding.sessionId) ?? wasActive
           await this.setBindingVisible(next, requested)
           if (next.kind === 'overlay') broadcastEmbedHint(binding.sessionId, 'overlay-dcomp')
         }
-      })()
+      })().catch((error) => log.debug('嵌入复查中断', { error: String(error) }))
     }, DCOMP_RECHECK_DELAY).unref?.()
   }
 
@@ -258,8 +300,16 @@ class EmbedManager {
   }
 
   async update(session: SessionRecord, input: ThumbRectInput): Promise<boolean> {
-    if (!session.hwnd) return false
-    return this.embed(session, input)
+    // 旧的 resize、重绘和切回会话只能移动已有绑定，不能创建新的嵌入。
+    const binding = this.bindings.get(session.id)
+    if (!binding || binding.targetHwnd !== session.hwnd) return false
+    binding.rect = this.toPhysical(input, await this.getClientSize(input))
+    if (this.bindings.get(session.id) !== binding) return false
+    const ok = await this.applyBounds(binding)
+    if (ok && !binding.active && this.bindings.get(session.id) === binding) {
+      await this.setVisible(session.id, true)
+    }
+    return ok
   }
 
   async setVisible(sessionId: string, visible: boolean): Promise<void> {
@@ -287,31 +337,27 @@ class EmbedManager {
       this.requested.delete(sessionId)
       return
     }
+    await this.detachBinding(binding)
+  }
+
+  private async detachBinding(binding: EmbedBinding): Promise<void> {
+    const { sessionId } = binding
     this.bindings.delete(sessionId)
     this.requested.delete(sessionId)
     this.stopHealthCheckIfIdle()
 
-    if (binding.kind === 'overlay') {
-      const ok = await bridge.overlayDetach(binding.targetHwnd)
-      if (!ok && binding.original) {
-        await bridge.overlayRestore({
-          targetHwnd: binding.targetHwnd,
-          ...flattenOverlay(binding.original as OverlayStateInfo)
-        })
-      }
-    } else {
-      const ok = await bridge.detachWindow(binding.targetHwnd)
-      if (!ok && binding.original) {
-        await bridge.restoreEmbed({
-          targetHwnd: binding.targetHwnd,
-          ...flatten(binding.original as EmbedStateInfo)
-        })
-      }
-    }
+    const ok = binding.kind === 'overlay'
+      ? await bridge.overlayDetach(binding.targetHwnd)
+      : await bridge.detachWindow(binding.targetHwnd)
+    if (!ok) await this.restoreOriginal(binding)
     log.info('窗口已还原', { sessionId, hwnd: binding.targetHwnd, kind: binding.kind })
   }
 
   dispose(): void {
+    this.generation++
+    this.interrupted.clear()
+    this.attaching.clear()
+    this.pending.clear()
     this.stopHealthCheck()
     for (const binding of this.bindings.values()) {
       if (binding.kind === 'overlay') {
@@ -377,16 +423,13 @@ class EmbedManager {
     if (!focusedTarget) await this.raiseOverlays(false)
   }
 
-  /* --------------------------- 自愈：崩溃 / 重建窗口 -------------------------- */
+  /* --------------------------- 同一管道内的窗口重建 -------------------------- */
 
   private startHealthCheck(): void {
     if (this.healthTimer) return
-    if (this.bridgePid === null) {
-      void bridge.bridgePid().then((pid) => {
-        if (pid !== null && this.bridgePid === null) this.bridgePid = pid
-      })
-    }
-    this.healthTimer = setInterval(() => void this.healthCheck(), HEALTH_INTERVAL)
+    this.healthTimer = setInterval(() => {
+      void this.healthCheck().catch((error) => log.debug('嵌入检查中断', { error: String(error) }))
+    }, HEALTH_INTERVAL)
     this.healthTimer.unref?.()
   }
 
@@ -404,33 +447,10 @@ class EmbedManager {
       this.stopHealthCheck()
       return
     }
-    const pid = await bridge.bridgePid()
-    if (pid === null) {
-      // bridge 不可达：嵌入状态不可知，必须显式通知渲染层降级，
-      // 否则界面会一直显示「已嵌入」而实际什么都没发生
-      if (!this.bridgeLost) {
-        this.bridgeLost = true
-        log.warn('bridge 不可达，嵌入暂不可用')
-        for (const binding of [...this.bindings.values()]) {
-          broadcastEmbedLost(binding.sessionId, 'bridge-unavailable')
-        }
-      }
-      return
-    }
-    if (this.bridgeLost) {
-      this.bridgeLost = false
-      log.info('bridge 恢复可用')
-    }
-    if (this.bridgePid !== null && this.bridgePid !== pid) {
-      log.warn('bridge 已重启，尝试还原并重新嵌入', { before: this.bridgePid, after: pid })
-      this.bridgePid = pid
-      await this.recoverAfterRestart()
-      return
-    }
-    this.bridgePid = pid
-
+    // bridge 断开由管道生命周期同步通知。这里仅在原连接内跟踪目标应用窗口。
     for (const binding of [...this.bindings.values()]) {
       const alive = await bridge.windowExists(binding.targetHwnd)
+      if (this.bindings.get(binding.sessionId) !== binding) continue
       if (alive === false) {
         await this.recoverWindow(binding)
         continue
@@ -438,6 +458,7 @@ class EmbedManager {
       // 子窗口嵌入才需要校验 parent；浮层嵌入检查 owner
       if (binding.kind === 'overlay') {
         const info = await bridge.windowInfo(binding.targetHwnd)
+        if (this.bindings.get(binding.sessionId) !== binding) continue
         if (info?.exists && (info.parent ?? 0) !== this.parentHwnd) {
           this.bindings.delete(binding.sessionId)
           this.stopHealthCheckIfIdle()
@@ -452,6 +473,7 @@ class EmbedManager {
         continue
       }
       const parent = await bridge.windowParent(binding.targetHwnd)
+      if (this.bindings.get(binding.sessionId) !== binding) continue
       if (parent && parent.exists && parent.parent !== this.parentHwnd) {
         this.bindings.delete(binding.sessionId)
         this.stopHealthCheckIfIdle()
@@ -478,37 +500,16 @@ class EmbedManager {
     }
   }
 
-  /** bridge 崩溃后：先用保存的原始状态还原，再重新嵌入 */
-  private async recoverAfterRestart(): Promise<void> {
-    for (const binding of [...this.bindings.values()]) {
-      const next = await this.reattach(binding)
-      if (next) {
-        this.bindings.set(binding.sessionId, next)
-        log.info('bridge 重启后已重新嵌入', {
-          sessionId: binding.sessionId,
-          hwnd: binding.targetHwnd,
-          kind: next.kind
-        })
-      } else {
-        log.warn('bridge 重启后重新嵌入失败', {
-          sessionId: binding.sessionId,
-          hwnd: binding.targetHwnd
-        })
-        this.bindings.delete(binding.sessionId)
-        broadcastEmbedLost(binding.sessionId, 'bridge-restart-failed')
-      }
-    }
-    this.stopHealthCheckIfIdle()
-  }
-
   /** 应用重建顶层窗口：按进程重新找窗口并嵌入 */
   private async recoverWindow(binding: EmbedBinding): Promise<void> {
+    const generation = this.generation
     this.bindings.delete(binding.sessionId)
     if (!binding.pid) {
       this.stopHealthCheckIfIdle()
       return
     }
     const found = await bridge.windowFind(binding.pid)
+    if (this.generation !== generation) return
     const window = found?.window as { hwnd?: number } | undefined
     if (!window || typeof window.hwnd !== 'number') {
       log.warn('嵌入目标窗口已消失且未找到新窗口', {
@@ -525,7 +526,7 @@ class EmbedManager {
       binding.rect,
       binding.active
     )
-    if (!next) {
+    if (!next || this.generation !== generation) {
       this.stopHealthCheckIfIdle()
       return
     }
@@ -539,8 +540,7 @@ class EmbedManager {
     })
   }
 
-  /** 用保存的原始状态还原后重新 attach（bridge 重启场景） */
-  private async reattach(binding: EmbedBinding): Promise<EmbedBinding | null> {
+  private async restoreOriginal(binding: EmbedBinding): Promise<void> {
     if (binding.kind === 'overlay' && binding.original) {
       await bridge.overlayRestore({
         targetHwnd: binding.targetHwnd,
@@ -552,13 +552,6 @@ class EmbedManager {
         ...flatten(binding.original as EmbedStateInfo)
       })
     }
-    return this.attachBinding(
-      binding.sessionId,
-      binding.pid,
-      binding.targetHwnd,
-      binding.rect,
-      binding.active
-    )
   }
 
   private async getClientSize(

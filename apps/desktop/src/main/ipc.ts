@@ -202,6 +202,7 @@ export function registerIpc(): void {
   )
 
   handleVoid(IPC.appInfo, (): AppInfo => ({
+    bridge: bridge.getStatusEvent(),
     version: app.getVersion(),
     electron: process.versions.electron ?? '',
     node: process.versions.node,

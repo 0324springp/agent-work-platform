@@ -24,6 +24,7 @@ class ThumbnailManager {
   private bindings = new Map<string, Binding>()
   private pendingBinds = new Map<string, Promise<number | null>>()
   private timer: ReturnType<typeof setInterval> | null = null
+  private generation = 0
   private lastBounds = ''
   private windowActive = true
   private clientSize: { width: number; height: number } | null = null
@@ -66,7 +67,7 @@ class ThumbnailManager {
     if (pending) return pending
 
     const task = this.doBind(session, input).finally(() => {
-      this.pendingBinds.delete(session.id)
+      if (this.pendingBinds.get(session.id) === task) this.pendingBinds.delete(session.id)
     })
     this.pendingBinds.set(session.id, task)
     return task
@@ -74,11 +75,13 @@ class ThumbnailManager {
 
   private async doBind(session: SessionRecord, input: ThumbRectInput): Promise<number | null> {
     if (!this.window || !this.parentHwnd || !session.hwnd) return null
+    const generation = this.generation
     const rect = this.toPhysical(input, await this.getClientSize(input))
+    if (generation !== this.generation) return null
     const existing = this.bindings.get(session.id)
     if (existing && existing.targetHwnd === session.hwnd) {
       existing.rect = rect
-      await this.apply(existing)
+      if (!(await this.apply(existing))) return null
       this.ensureTimer()
       return existing.thumbId
     }
@@ -91,6 +94,7 @@ class ThumbnailManager {
       ...rect,
       clientAreaOnly: CLIENT_AREA_ONLY
     })
+    if (generation !== this.generation) return null
     if (id === null) {
       log.warn('缩略图绑定失败', { sessionId: session.id, hwnd: session.hwnd })
       return null
@@ -124,8 +128,9 @@ class ThumbnailManager {
     }
 
     existing.rect = this.toPhysical(input, await this.getClientSize(input))
+    if (this.bindings.get(session.id) !== existing) return false
     existing.visible = this.windowActive
-    await this.apply(existing)
+    if (!(await this.apply(existing))) return false
     this.ensureTimer()
     return true
   }
@@ -154,6 +159,14 @@ class ThumbnailManager {
     await this.apply(binding)
   }
 
+  /** 缩略图 ID 归旧 bridge 所有。断线直接失效，不能把旧 ID 发给新进程。 */
+  invalidate(): void {
+    this.generation++
+    this.stopTimer()
+    this.bindings.clear()
+    this.pendingBinds.clear()
+  }
+
   dispose(): void {
     this.stopTimer()
     for (const binding of this.bindings.values()) {
@@ -164,14 +177,16 @@ class ThumbnailManager {
     this.parentHwnd = 0
   }
 
-  private async apply(binding: Binding): Promise<void> {
+  private async apply(binding: Binding): Promise<boolean> {
+    if (this.bindings.get(binding.sessionId) !== binding) return false
     const ok = await bridge.thumbUpdate({
       id: binding.thumbId,
       ...binding.rect,
       visible: binding.visible && this.windowActive,
       clientAreaOnly: CLIENT_AREA_ONLY
-    })
+    }).catch(() => false)
     if (!ok) log.debug('缩略图更新失败', { sessionId: binding.sessionId })
+    return ok && this.bindings.get(binding.sessionId) === binding
   }
 
   private async setAllVisible(visible: boolean): Promise<void> {
