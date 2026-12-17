@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { BridgeStatusEvent } from './bridge-protocol'
 
 /** Agent 的存在形态 */
 export type AgentKind = 'cli' | 'gui' | 'extension'
@@ -317,6 +318,7 @@ export const APPEARANCE_CHOICES = [
 export const DEFAULT_APPEARANCE: AppearanceMode = 'system'
 
 export interface AppInfo {
+  bridge: BridgeStatusEvent | null
   version: string
   electron: string
   node: string

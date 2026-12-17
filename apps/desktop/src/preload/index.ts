@@ -7,6 +7,7 @@ import { IPC } from '@awp/core/channels'
 import type {
   ActivityEvent,
   AwpApi,
+  EmbedHintEvent,
   NotificationEvent,
   SessionWaitingEvent,
   SessionsChangedEvent,
@@ -133,7 +134,7 @@ const api: AwpApi = {
   onEmbedLost: (callback) =>
     subscribe<{ sessionId: string; reason: string }>(IPC.evtEmbedLost, callback),
   onEmbedHint: (callback) =>
-    subscribe<{ sessionId: string; reason: string }>(IPC.evtEmbedHint, callback),
+    subscribe<EmbedHintEvent>(IPC.evtEmbedHint, callback),
   onArchiveChanged: (callback) => subscribe(IPC.evtArchiveChanged, () => callback()),
   onArchiveProgress: (callback) => subscribe(IPC.evtArchiveProgress, callback),
   onSessionWaiting: (callback) =>
