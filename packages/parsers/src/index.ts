@@ -7,12 +7,16 @@ import { qoderParser } from './qoder'
 import { claudeCodeParser } from './claude-code'
 import { geminiParser } from './gemini'
 import { copilotParser } from './copilot'
+import { antigravityCliParser } from './antigravity-cli'
+import { minimaxCodeParser } from './minimax-code'
+import { chatgptParser } from './chatgpt'
 
 export * from './types'
 export * from './limits'
 export * from './safe'
 export * from './opencode'
 export * from './zcode'
+export * from './antigravity-gui'
 export {
   piParser,
   codexParser,
@@ -21,7 +25,10 @@ export {
   qoderParser,
   claudeCodeParser,
   geminiParser,
-  copilotParser
+  copilotParser,
+  antigravityCliParser,
+  minimaxCodeParser,
+  chatgptParser
 }
 
 const registry = new Map<string, SessionParser>()
@@ -61,7 +68,10 @@ for (const parser of [
   qoderParser,
   claudeCodeParser,
   geminiParser,
-  copilotParser
+  copilotParser,
+  antigravityCliParser,
+  minimaxCodeParser,
+  chatgptParser
 ]) {
   registerParser(parser)
 }

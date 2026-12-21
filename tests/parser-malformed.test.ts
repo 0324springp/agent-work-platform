@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { getParser, parseFile } from '../packages/parsers/src/index'
 import { decodeUtf8 } from '../packages/parsers/src/safe'
 import {
+  ROWS_AGENTS,
   TEXT_AGENTS,
   listAgentFixtures,
   listEdgeFixtures,
@@ -22,12 +23,12 @@ const edgeFixtures = listEdgeFixtures()
 
 test('每个 Agent 都有正常样本与畸形样本', () => {
   const ids = agentFixtures.map((fixture) => fixture.id)
-  assert.equal(ids.length, 20)
+  assert.equal(ids.length, 28)
   for (const agentId of TEXT_AGENTS) {
     assert.ok(ids.includes(agentId + '/normal.jsonl'), agentId + ' 缺正常样本')
     assert.ok(ids.includes(agentId + '/malformed.jsonl'), agentId + ' 缺畸形样本')
   }
-  for (const agentId of ['opencode', 'zcode']) {
+  for (const agentId of ROWS_AGENTS) {
     assert.ok(ids.includes(agentId + '/normal.json'), agentId + ' 缺正常样本')
     assert.ok(ids.includes(agentId + '/malformed.json'), agentId + ' 缺畸形样本')
   }

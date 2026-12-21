@@ -50,10 +50,12 @@ test('样本集与基线一致（parser 改动会让这里变红）', () => {
 test('基线覆盖全部样本', () => {
   const baseline = readBaseline()
   const ids = Object.keys(baseline.fixtures)
-  assert.equal(ids.length, 20)
+  assert.equal(ids.length, 28)
   assert.ok(ids.includes('claude-code/normal.jsonl'))
   assert.ok(ids.includes('opencode/malformed.json'))
   assert.ok(ids.includes('zcode/normal.json'))
+  assert.ok(ids.includes('antigravity-gui/normal.json'))
+  assert.ok(!ids.includes('antigravity-gui/normal.jsonl'))
 })
 
 test('解析结果是确定的：同一份样本两次解析摘要一致', () => {

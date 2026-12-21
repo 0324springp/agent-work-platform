@@ -1,0 +1,45 @@
+{
+  "id": "chatgpt",
+  "name": "ChatGPT",
+  "kind": "gui",
+  "control": "readonly",
+  "description": "ChatGPT 桌面端 Codex 模式与 Codex CLI/IDE 共用 ~/.codex 本地 rollout；这里只读取压缩的 .jsonl.zst（未压缩 .jsonl 由 Codex CLI 源覆盖，避免重复归属）。普通网页/桌面聊天只在云端，不读取浏览器 profile 或网页/桌面聊天缓存作为会话源。",
+  "executables": [
+    "ChatGPT.exe"
+  ],
+  "versionArgs": [],
+  "spawn": {
+    "args": [],
+    "env": {}
+  },
+  "capabilities": [
+    "history-jsonl"
+  ],
+  "discover": [
+    {
+      "globs": [
+        "%USERPROFILE%/.codex/sessions/**/*.jsonl.zst",
+        "%USERPROFILE%/.codex/archived_sessions/**/*.jsonl.zst"
+      ],
+      "parser": "chatgpt"
+    }
+  ],
+  "home": [
+    "%USERPROFILE%/.codex"
+  ],
+  "installHints": {
+    "appDataDirs": [
+      "%APPDATA%/ChatGPT"
+    ],
+    "registryNames": [],
+    "appPaths": []
+  },
+  "window": {
+    "titlePatterns": [
+      "ChatGPT"
+    ],
+    "processNames": [
+      "ChatGPT"
+    ]
+  }
+}

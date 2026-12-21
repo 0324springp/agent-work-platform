@@ -265,6 +265,82 @@ export const INSTALL_GUIDES: Record<string, AgentInstallGuide> = {
     notes:
       '官方下载直链带具体版本号（本次核对时官网是 4.2.1），官网没有 latest 别名；' +
       '版本更新后请回官网取最新包：https://zcode.z.ai/'
+  },
+
+  'antigravity-cli': {
+    agentId: 'antigravity-cli',
+    officialUrl: 'https://antigravity.google/docs/cli/tutorial',
+    officialUrlLabel: 'Antigravity CLI 官方入门文档（含安装命令）',
+    method: 'installer',
+    commands: [
+      {
+        label: 'Windows PowerShell 官方安装脚本（安装 agy）',
+        command: 'irm https://antigravity.google/cli/install.ps1 | iex'
+      }
+    ],
+    verified: true,
+    verifiedAt: '2026-12-21',
+    evidence:
+      'https://antigravity.google/docs/cli/tutorial（Setup 段 Windows PowerShell：irm https://antigravity.google/cli/install.ps1 | iex）；下载入口 https://antigravity.google/download/',
+    notes:
+      '官方文档写明 Windows 默认安装到 %LOCALAPPDATA%\\agy\\bin\\agy.exe，安装后在新终端运行 agy --version 验证。'
+  },
+
+  'antigravity-gui': {
+    agentId: 'antigravity-gui',
+    officialUrl: 'https://antigravity.google/download/',
+    officialUrlLabel: 'Google Antigravity 官方下载页',
+    method: 'download',
+    commands: [
+      {
+        label: '打开官方下载页（Windows / macOS / Linux 安装包）',
+        command: 'https://antigravity.google/download/'
+      }
+    ],
+    verified: true,
+    verifiedAt: '2026-12-21',
+    evidence:
+      'https://antigravity.google/download/（页面标题：Download Google Antigravity for macOS, Windows, Linux & IDE）',
+    notes: '官方下载页按平台下发安装包，这里只给官方页，不硬编带版本号的直链。'
+  },
+
+  'minimax-code': {
+    agentId: 'minimax-code',
+    officialUrl: 'https://agent.minimax.io/docs/code/get-started/download',
+    officialUrlLabel: 'MiniMax Code 官方下载与安装文档',
+    method: 'download',
+    commands: [
+      {
+        label: '打开官方下载页（国内版）',
+        command: 'https://code.minimax.cn/about'
+      },
+      {
+        label: '打开官方下载页（海外版）',
+        command: 'https://code.minimax.io/about'
+      }
+    ],
+    verified: true,
+    verifiedAt: '2026-12-21',
+    evidence:
+      'https://agent.minimax.io/docs/code/get-started/download.md（Download 段 China site / Global site → https://code.minimax.cn/about、https://code.minimax.io/about；Windows 10 及以上）',
+    notes:
+      'Windows 运行官方安装包并按提示完成；macOS 另提供 brew install --cask minimax-ai/tap/minimax-code（国内版）。'
+  },
+
+  chatgpt: {
+    agentId: 'chatgpt',
+    officialUrl: 'https://chatgpt.com/download/',
+    officialUrlLabel: 'ChatGPT 官方下载页',
+    method: 'download',
+    commands: [
+      {
+        label: '打开 ChatGPT 官方下载页（桌面端 / 移动端）',
+        command: 'https://chatgpt.com/download/'
+      }
+    ],
+    verified: false,
+    notes:
+      '本次核对时该官方下载页无法打开，只给官方域名入口、未声称已验证；本应用只归档 ~/.codex 的 Codex rollout，普通 ChatGPT 聊天在云端，不读取浏览器 profile。'
   }
 }
 

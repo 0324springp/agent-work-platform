@@ -60,6 +60,7 @@ export function resetArchiveMarkers(): void {
     'archive.parserVersion',
     'archive.opencode.source',
     'archive.sqlite.zcode.source',
+    'archive.sqlite.antigravity-gui.source',
     'archive.changeScanned'
   ]) {
     setSetting(key, '')

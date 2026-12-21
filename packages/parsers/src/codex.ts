@@ -30,18 +30,32 @@ function contentText(content: unknown): string {
     .join('\n')
 }
 
+export interface CodexRolloutParserOptions {
+  id: string
+  agentId: string
+  fallbackLabel: string
+  /** 默认只认未压缩的 .jsonl；ChatGPT 额外接受 .jsonl.zst（解压后文本仍走同一解析） */
+  acceptPath?: (sourcePath: string) => boolean
+}
+
 /**
  * Codex rollout JSONL：
  * - `session_meta` 提供 cwd / session id
  * - `event_msg` 提供 user_message / agent_message / agent_reasoning / token_count
  * - `response_item` 提供 function_call / function_call_output（message 与 event_msg 重复，跳过）
+ *
+ * Codex CLI / IDE / ChatGPT 桌面端 Codex 模式共用同一落盘格式；
+ * 抽成工厂，供 codex 与 chatgpt 两个注册项复用。
  */
-export const codexParser: SessionParser = {
-  id: 'codex',
-  agentId: 'codex',
+export function createCodexRolloutParser(options: CodexRolloutParserOptions): SessionParser {
+  const acceptPath =
+    options.acceptPath ?? ((sourcePath: string) => sourcePath.toLowerCase().endsWith('.jsonl'))
+  return {
+  id: options.id,
+  agentId: options.agentId,
 
   sniff({ text, sourcePath }) {
-    if (!sourcePath.endsWith('.jsonl')) return 0
+    if (!acceptPath(sourcePath)) return 0
     const first = text.split(/\r?\n/, 1)[0]?.trim()
     if (!first) return 0
     try {
@@ -173,7 +187,7 @@ export const codexParser: SessionParser = {
     return {
       sourceId,
       agentId,
-      title: makeTitle([firstUserText], `Codex · ${new Date(start).toLocaleString()}`),
+      title: makeTitle([firstUserText], `${options.fallbackLabel} · ${new Date(start).toLocaleString()}`),
       cwd,
       startedAt: start,
       endedAt: end,
@@ -185,4 +199,11 @@ export const codexParser: SessionParser = {
       events
     } satisfies ParsedSession
   }
+  }
 }
+
+export const codexParser: SessionParser = createCodexRolloutParser({
+  id: 'codex',
+  agentId: 'codex',
+  fallbackLabel: 'Codex'
+})

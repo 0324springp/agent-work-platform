@@ -30,6 +30,7 @@ import { importAllArchiveChanges, importArchiveChanges } from '../changes/archiv
 import { discoverArchiveSources, archiveWatchRoots } from './sources'
 import { importOpenCodeDb, type ArchiveImportErrorReporter } from './opencode'
 import { importZCodeDb } from './zcode'
+import { importAntigravityGuiDb } from './antigravity-gui'
 import { decompressZstdFrames, looksLikeZstd } from './zstd'
 
 const log = createLogger('archive')
@@ -45,14 +46,19 @@ const SQLITE_IMPORTERS: Record<
   ) => Promise<number>
 > = {
   opencode: importOpenCodeDb,
-  zcode: importZCodeDb
+  zcode: importZCodeDb,
+  'antigravity-gui': importAntigravityGuiDb
 }
 
 /** 各 SQLite 源的增量标记（mtime:size），避免每次启动重扫大库 */
 function sqliteMarkerKey(parserId: string): string {
   return parserId === 'opencode' ? 'archive.opencode.source' : `archive.sqlite.${parserId}.source`
 }
-const SQLITE_MARKER_KEYS = ['archive.opencode.source', 'archive.sqlite.zcode.source']
+const SQLITE_MARKER_KEYS = [
+  'archive.opencode.source',
+  'archive.sqlite.zcode.source',
+  'archive.sqlite.antigravity-gui.source'
+]
 
 /** 默认保留窗口：一年 / 单会话 2 万条事件 */
 const RETENTION_DAYS = 365

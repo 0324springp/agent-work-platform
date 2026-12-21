@@ -1,0 +1,5 @@
+{"message_id":"u0","turn_id":"t0","message":{"role":"user","content":[{"type":"text","text":"畸形第一条"}],"timestamp":1796119200000}}
+{"message_id":"bad","turn_id":"t","message":{"role":"assistant","content":
+{"message_id":"a1","turn_id":"t1","message":{"role":"assistant","content":[{"type":"text","text":"坏行之后仍能解析"}],"timestamp":1796119202000}}
+"just a string"
+{"message_id":"missing-message","turn_id":"t1"}

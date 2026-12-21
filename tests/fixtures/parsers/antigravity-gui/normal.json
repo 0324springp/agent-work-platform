@@ -1,0 +1,40 @@
+{
+  "sessions": [
+    {
+      "trajectory_id": "ag-gui-traj-1",
+      "cascade_id": "ag-gui-fixture-1",
+      "trajectory_type": 4,
+      "source": 1
+    }
+  ],
+  "steps": [
+    {
+      "idx": 0,
+      "step_type": 14,
+      "status": 3,
+      "metadata": "CggIoIO1yQYQAA==",
+      "step_payload": "CA4gA5oBGhIY6aqM6K+BIEdVSSBTUUxpdGUg6Kej5p6Q"
+    },
+    {
+      "idx": 1,
+      "step_type": 15,
+      "status": 3,
+      "metadata": "CggIoYO1yQYQAA==",
+      "step_payload": "CA8gA6IBVBoM5YWI6K+75paH5Lu2CgzmraPlnKjor7vlj5Y6NgoKY2FsbF9ndWlfMRIJcmVhZF9maWxlGh17IlBhdGgiOiAiRDovd29yay9kZW1vL2EudHMifQ=="
+    },
+    {
+      "idx": 2,
+      "step_type": 132,
+      "status": 3,
+      "metadata": "CggIooO1yQYQACIMCgpjYWxsX2d1aV8x",
+      "step_payload": "CIQBIAPiCBYSFAoS5bel5YW36L6T5Ye65YaF5a65"
+    },
+    {
+      "idx": 3,
+      "step_type": 15,
+      "status": 3,
+      "metadata": "CggIo4O1yQYQAA==",
+      "step_payload": "CA8gA6IBDgoM5aSE55CG5a6M5oiQ"
+    }
+  ]
+}

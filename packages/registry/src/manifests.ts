@@ -9,6 +9,10 @@ import zcode from '../agents/zcode.json'
 import claudeCode from '../agents/claude-code.json'
 import gemini from '../agents/gemini.json'
 import copilot from '../agents/copilot.json'
+import antigravityCli from '../agents/antigravity-cli.json'
+import antigravityGui from '../agents/antigravity-gui.json'
+import minimaxCode from '../agents/minimax-code.json'
+import chatgpt from '../agents/chatgpt.json'
 
 const sources: Array<{ id: string; raw: unknown }> = [
   { id: 'pi', raw: pi },
@@ -20,7 +24,11 @@ const sources: Array<{ id: string; raw: unknown }> = [
   { id: 'zcode', raw: zcode },
   { id: 'claude-code', raw: claudeCode },
   { id: 'gemini', raw: gemini },
-  { id: 'copilot', raw: copilot }
+  { id: 'copilot', raw: copilot },
+  { id: 'antigravity-cli', raw: antigravityCli },
+  { id: 'antigravity-gui', raw: antigravityGui },
+  { id: 'minimax-code', raw: minimaxCode },
+  { id: 'chatgpt', raw: chatgpt }
 ]
 
 function parseManifest(id: string, raw: unknown): AgentManifest {

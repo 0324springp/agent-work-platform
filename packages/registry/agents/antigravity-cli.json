@@ -1,0 +1,41 @@
+{
+  "id": "antigravity-cli",
+  "name": "Antigravity CLI",
+  "kind": "cli",
+  "control": "pty",
+  "description": "Google Antigravity CLI（agy）。完整转录在 ~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl；CLI 路径按官方文档与 GUI 同构格式推断，本机未实测 CLI 会话。",
+  "executables": [
+    "agy"
+  ],
+  "versionArgs": [
+    "--version"
+  ],
+  "spawn": {
+    "args": [],
+    "env": {}
+  },
+  "capabilities": [
+    "pty",
+    "history-jsonl"
+  ],
+  "discover": [
+    {
+      "globs": [
+        "%USERPROFILE%/.gemini/antigravity-cli/brain/**/.system_generated/logs/transcript_full.jsonl"
+      ],
+      "parser": "antigravity-cli"
+    }
+  ],
+  "home": [
+    "%USERPROFILE%/.gemini/antigravity-cli"
+  ],
+  "installHints": {
+    "appDataDirs": [
+      "%LOCALAPPDATA%/agy"
+    ],
+    "registryNames": [],
+    "appPaths": [
+      "%LOCALAPPDATA%/agy/bin/agy.exe"
+    ]
+  }
+}

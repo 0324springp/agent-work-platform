@@ -1,0 +1,52 @@
+{
+  "id": "antigravity-gui",
+  "name": "Antigravity GUI",
+  "kind": "gui",
+  "control": "window",
+  "description": "Google Antigravity 桌面应用（Electron）。GUI 会话，读取 ~/.gemini/antigravity/conversations/*.db（SQLite，steps 表中为 protobuf 载荷），通过 agent-bridge 启动 / 接管窗口，支持缩略图与实验嵌入。",
+  "executables": [
+    "Antigravity.exe"
+  ],
+  "versionArgs": [],
+  "spawn": {
+    "args": [],
+    "env": {}
+  },
+  "capabilities": [
+    "window",
+    "embed",
+    "history-sqlite"
+  ],
+  "discover": [
+    {
+      "globs": [
+        "%USERPROFILE%/.gemini/antigravity/conversations/*.db"
+      ],
+      "parser": "antigravity-gui"
+    }
+  ],
+  "home": [
+    "%USERPROFILE%/.gemini/antigravity",
+    "%APPDATA%/Antigravity"
+  ],
+  "installHints": {
+    "appDataDirs": [
+      "%APPDATA%/Antigravity",
+      "%LOCALAPPDATA%/antigravity",
+      "%USERPROFILE%/.gemini/antigravity"
+    ],
+    "registryNames": [],
+    "appPaths": [
+      "%LOCALAPPDATA%/Programs/antigravity/Antigravity.exe"
+    ]
+  },
+  "window": {
+    "titlePatterns": [
+      "Antigravity"
+    ],
+    "processNames": [
+      "Antigravity",
+      "antigravity"
+    ]
+  }
+}

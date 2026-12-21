@@ -17,8 +17,11 @@ import { fileURLToPath } from 'node:url'
 import {
   getParser,
   parseFile,
+  parseAntigravityGuiSession,
   parseOpenCodeSession,
   parseZCodeSession,
+  type AntigravityGuiSessionRow,
+  type AntigravityGuiStepRow,
   type OpenCodeMessageRow,
   type OpenCodeSessionRow,
   type ParseIssue,
@@ -38,11 +41,14 @@ export const TEXT_AGENTS = [
   'pi',
   'dsh',
   'workbuddy',
-  'qoder'
+  'qoder',
+  'antigravity-cli',
+  'minimax-code',
+  'chatgpt'
 ] as const
 
 /** SQLite 来源的 Agent（行快照形式的样本） */
-export const ROWS_AGENTS = ['opencode', 'zcode'] as const
+export const ROWS_AGENTS = ['opencode', 'zcode', 'antigravity-gui'] as const
 
 export type TextAgent = (typeof TEXT_AGENTS)[number]
 export type RowsAgent = (typeof ROWS_AGENTS)[number]
@@ -130,7 +136,7 @@ export interface FixtureSummary {
 
 /** 回退标题里带本地化日期，统一归一，避免基线随机器/语言变化 */
 const FALLBACK_TITLE =
-  /^(pi|Claude Code|Codex|Gemini CLI|Copilot CLI|deepseekHarness|WorkBuddy|Qoder 子代理|Qoder|OpenCode|ZCode) · .+$/
+  /^(pi|Claude Code|Codex|Gemini CLI|Copilot CLI|deepseekHarness|WorkBuddy|Qoder 子代理|Qoder|OpenCode|ZCode|Antigravity CLI|Antigravity GUI|MiniMax Code|ChatGPT) · .+$/
 
 export function normalizeTitle(title: string): string {
   return FALLBACK_TITLE.test(title) ? '<fallback>' : title
@@ -180,10 +186,11 @@ export function parseTextFixture(fixture: Fixture): ParseOutcome {
 /** SQLite 类样本：把行快照喂给行级解析器 */
 export function parseRowsFixture(fixture: Fixture): ParseOutcome {
   const payload = JSON.parse(fixture.text) as {
-    sessions: (OpenCodeSessionRow & ZCodeSessionRow)[]
+    sessions: (OpenCodeSessionRow & ZCodeSessionRow & AntigravityGuiSessionRow)[]
     messages: (OpenCodeMessageRow & ZCodeMessageRow & { sessionId?: string; id?: string })[]
     parts?: ZCodePartRow[]
     usage?: Record<string, { input: number; output: number; cost: number }>
+    steps?: AntigravityGuiStepRow[]
   }
   const issues: ParseIssue[] = []
   const sourcePath = join(fixtureRoot(), fixture.id)
@@ -210,7 +217,13 @@ export function parseRowsFixture(fixture: Fixture): ParseOutcome {
   }
 
   let parsed: ParsedSession | null = null
-  if (fixture.agentId === 'opencode') {
+  if (fixture.agentId === 'antigravity-gui') {
+    parsed = parseAntigravityGuiSession(
+      session as AntigravityGuiSessionRow,
+      payload.steps ?? [],
+      { onIssue }
+    )
+  } else if (fixture.agentId === 'opencode') {
     parsed = parseOpenCodeSession(
       session as OpenCodeSessionRow,
       payload.messages as OpenCodeMessageRow[],

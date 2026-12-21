@@ -1,0 +1,47 @@
+{
+  "sessions": [
+    {
+      "trajectory_id": "ag-gui-traj-bad",
+      "cascade_id": "ag-gui-bad-1",
+      "trajectory_type": 4,
+      "source": 1
+    }
+  ],
+  "steps": [
+    {
+      "idx": 0,
+      "step_type": 14,
+      "status": 3,
+      "metadata": "CggIkNi5yQYQAA==",
+      "step_payload": "CA4gA5oBFBIS5q2j5bi455qE56ys5LiA5p2h"
+    },
+    {
+      "idx": 1,
+      "step_type": 15,
+      "status": 3,
+      "metadata": "CggIkdi5yQYQAA==",
+      "step_payload": "Ev//"
+    },
+    {
+      "idx": 2,
+      "step_type": 132,
+      "status": 3,
+      "metadata": "%%%bad-metadata%%%",
+      "step_payload": "igj/"
+    },
+    {
+      "idx": 3,
+      "step_type": 17,
+      "status": 3,
+      "metadata": "CggIk9i5yQYQAA==",
+      "step_payload": "CBEgA8IBFRoTEhFBUEkgZXJyb3IgZml4dHVyZQ=="
+    },
+    {
+      "idx": 4,
+      "step_type": 15,
+      "status": 3,
+      "metadata": "CggIlNi5yQYQAA==",
+      "step_payload": "CA8gA6IBFwoV5Z2P6KGM5LmL5ZCO55qE5aW96KGM"
+    }
+  ]
+}

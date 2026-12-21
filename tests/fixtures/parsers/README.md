@@ -14,8 +14,9 @@ _edge/               跨 Agent 的极端输入（每个文本 parser 都要过�
 
 | Agent | 来源 | 样本格式 |
 |---|---|---|
-| claude-code / codex / gemini / copilot / pi / dsh / workbuddy / qoder | 文本 | JSONL |
+| claude-code / codex / gemini / copilot / pi / dsh / workbuddy / qoder / antigravity-cli / minimax-code / chatgpt | 文本 | JSONL |
 | opencode / zcode | SQLite | 行快照 JSON（字段名对齐 `OpenCodeSessionRow` / `ZCodeSessionRow`） |
+| antigravity-gui | SQLite | 行快照 JSON（`sessions` + `steps`，`metadata` / `step_payload` 是 protobuf blob 的 base64） |
 
 ## 怎么用
 

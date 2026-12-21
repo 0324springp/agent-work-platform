@@ -1,0 +1,45 @@
+{
+  "id": "minimax-code",
+  "name": "MiniMax Code",
+  "kind": "gui",
+  "control": "readonly",
+  "description": "MiniMax Code 桌面端。读取 ~/.minimax/v2/sessions/**/messages.jsonl；旧 ~/.minimax/sessions 不扫描，cwd 字段本地未落盘。",
+  "executables": [
+    "MiniMax Code.exe"
+  ],
+  "versionArgs": [],
+  "spawn": {
+    "args": [],
+    "env": {}
+  },
+  "capabilities": [
+    "history-jsonl"
+  ],
+  "discover": [
+    {
+      "globs": [
+        "%USERPROFILE%/.minimax/v2/sessions/**/messages.jsonl"
+      ],
+      "parser": "minimax-code"
+    }
+  ],
+  "home": [
+    "%USERPROFILE%/.minimax"
+  ],
+  "installHints": {
+    "appDataDirs": [
+      "%APPDATA%/MiniMax",
+      "%LOCALAPPDATA%/MiniMax"
+    ],
+    "registryNames": [],
+    "appPaths": []
+  },
+  "window": {
+    "titlePatterns": [
+      "MiniMax Code"
+    ],
+    "processNames": [
+      "MiniMax Code"
+    ]
+  }
+}

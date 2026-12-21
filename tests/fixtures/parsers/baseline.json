@@ -1,5 +1,169 @@
 {
   "fixtures": {
+    "antigravity-cli/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "invalid-structure",
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": null,
+        "title": "畸形样本第一条",
+        "cwd": null,
+        "model": "gemini-demo",
+        "startedAt": 1796122800000,
+        "endedAt": 1796122803000,
+        "inputTokens": 10,
+        "outputTokens": 5,
+        "cost": null,
+        "messageCount": 2,
+        "eventCount": 2,
+        "eventTypes": [
+          "message",
+          "message"
+        ],
+        "toolNames": []
+      }
+    },
+    "antigravity-cli/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": null,
+        "title": "检查 CLI 转录",
+        "cwd": null,
+        "model": "gemini-demo-cli",
+        "startedAt": 1796119200000,
+        "endedAt": 1796119204000,
+        "inputTokens": 230,
+        "outputTokens": 30,
+        "cost": null,
+        "messageCount": 3,
+        "eventCount": 5,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "tool_call",
+          "tool_result",
+          "message"
+        ],
+        "toolNames": [
+          "read_file",
+          "<none>"
+        ]
+      }
+    },
+    "antigravity-gui/malformed.json": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-row"
+      ],
+      "session": {
+        "sourceId": "ag-gui-bad-1",
+        "title": "正常的第一条",
+        "cwd": null,
+        "model": null,
+        "startedAt": 1764650000000,
+        "endedAt": 1764650004000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 2,
+        "eventCount": 3,
+        "eventTypes": [
+          "message",
+          "error",
+          "message"
+        ],
+        "toolNames": []
+      }
+    },
+    "antigravity-gui/normal.json": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "ag-gui-fixture-1",
+        "title": "验证 GUI SQLite 解析",
+        "cwd": null,
+        "model": null,
+        "startedAt": 1764573600000,
+        "endedAt": 1764573603000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 4,
+        "eventCount": 6,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call",
+          "tool_result",
+          "message"
+        ],
+        "toolNames": [
+          "read_file",
+          "read_file"
+        ]
+      }
+    },
+    "chatgpt/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": "cg-bad-1",
+        "title": "<fallback>",
+        "cwd": "D:/work/demo",
+        "model": null,
+        "startedAt": 1796475600000,
+        "endedAt": 1796475603000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 1,
+        "eventCount": 1,
+        "eventTypes": [
+          "message"
+        ],
+        "toolNames": []
+      }
+    },
+    "chatgpt/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "cg-fixture-1",
+        "title": "检查压缩 rollout",
+        "cwd": "D:/work/demo",
+        "model": "gpt-demo",
+        "startedAt": 1796472000000,
+        "endedAt": 1796472007000,
+        "inputTokens": 800,
+        "outputTokens": 120,
+        "cost": null,
+        "messageCount": 3,
+        "eventCount": 5,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call",
+          "tool_result"
+        ],
+        "toolNames": [
+          "shell",
+          "shell"
+        ]
+      }
+    },
     "claude-code/malformed.jsonl": {
       "outcome": "session",
       "failureKind": null,
@@ -272,6 +436,62 @@
           "message"
         ],
         "toolNames": []
+      }
+    },
+    "minimax-code/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "invalid-structure",
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": null,
+        "title": "畸形第一条",
+        "cwd": null,
+        "model": null,
+        "startedAt": 1796119200000,
+        "endedAt": 1796119202000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 2,
+        "eventCount": 2,
+        "eventTypes": [
+          "message",
+          "message"
+        ],
+        "toolNames": []
+      }
+    },
+    "minimax-code/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": "mvs_fixture0001",
+        "title": "检查 MiniMax 会话",
+        "cwd": null,
+        "model": "MiniMax-M3.1-Flash",
+        "startedAt": 1796119200000,
+        "endedAt": 1796119207000,
+        "inputTokens": 180,
+        "outputTokens": 45,
+        "cost": 0.75,
+        "messageCount": 4,
+        "eventCount": 6,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call",
+          "tool_result",
+          "message"
+        ],
+        "toolNames": [
+          "read_file",
+          "read_file"
+        ]
       }
     },
     "opencode/malformed.json": {
