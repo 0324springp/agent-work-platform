@@ -17,6 +17,8 @@ export * from './safe'
 export * from './opencode'
 export * from './zcode'
 export * from './antigravity-gui'
+export * from './minimax-code-gui'
+export * from './chatgpt-gui'
 export {
   piParser,
   codexParser,

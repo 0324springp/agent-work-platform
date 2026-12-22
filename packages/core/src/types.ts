@@ -14,6 +14,8 @@ export type SessionMode = 'pty' | 'structured' | 'imported' | 'window'
 export interface AgentDiscoverSource {
   globs: string[]
   parser?: string
+  /** 配套只读的伴随文件模式（导入器在主文件旁额外打开，需与主文件一起进入读取范围披露） */
+  companionGlobs?: string[]
 }
 
 export interface AgentInstallHints {
@@ -414,7 +416,8 @@ export interface SessionEvent {
 
 export const agentDiscoverSourceSchema = z.object({
   globs: z.array(z.string()),
-  parser: z.string().optional()
+  parser: z.string().optional(),
+  companionGlobs: z.array(z.string()).optional()
 })
 
 export const agentManifestSchema = z.object({

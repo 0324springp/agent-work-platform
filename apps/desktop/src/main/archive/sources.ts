@@ -13,7 +13,13 @@ export interface ArchiveSource {
 }
 
 /** parser 直接读 SQLite 的 Agent（不走文本解析） */
-const SQLITE_PARSERS = new Set(['opencode', 'zcode', 'antigravity-gui'])
+const SQLITE_PARSERS = new Set([
+  'opencode',
+  'zcode',
+  'antigravity-gui',
+  'minimax-code-gui',
+  'chatgpt-gui'
+])
 
 export const MAX_SOURCE_BYTES = 64 * 1024 * 1024
 export const MAX_SQLITE_BYTES = 2 * 1024 * 1024 * 1024

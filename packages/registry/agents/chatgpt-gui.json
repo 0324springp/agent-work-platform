@@ -1,0 +1,56 @@
+{
+  "id": "chatgpt-gui",
+  "name": "ChatGPT GUI",
+  "kind": "gui",
+  "control": "window",
+  "description": "ChatGPT 桌面端（本机实测为 Microsoft Store 包 OpenAI.Codex，Appx 显示名 ChatGPT，应用目录 app/ChatGPT.exe，执行别名 chatgpt-desktop.exe）。GUI 会话，通过 agent-bridge 启动 / 接管窗口，支持缩略图与实验嵌入。会话库读 %USERPROFILE%/.codex/state_5.sqlite（threads）并伴随读取同目录 thread_history_1.sqlite（thread_items）；只取 originator = 'Codex Desktop' 且本地没有 rollout 文件的线程，已有 .jsonl / .jsonl.zst rollout 的线程仍归 codex / chatgpt 条目。窗口标题按安装包显示名与产品名（ChatGPT / Codex）推断，本机未实际打开窗口核对。既有 chatgpt 条目保留不动。",
+  "executables": [
+    "chatgpt-desktop.exe",
+    "ChatGPT.exe"
+  ],
+  "versionArgs": [],
+  "spawn": {
+    "args": [],
+    "env": {}
+  },
+  "capabilities": [
+    "window",
+    "embed",
+    "history-sqlite"
+  ],
+  "discover": [
+    {
+      "globs": [
+        "%USERPROFILE%/.codex/state_5.sqlite"
+      ],
+      "companionGlobs": [
+        "%USERPROFILE%/.codex/thread_history_1.sqlite"
+      ],
+      "parser": "chatgpt-gui"
+    }
+  ],
+  "home": [
+    "%USERPROFILE%/.codex",
+    "%LOCALAPPDATA%/OpenAI/Codex"
+  ],
+  "installHints": {
+    "appDataDirs": [
+      "%USERPROFILE%/.codex",
+      "%LOCALAPPDATA%/OpenAI/Codex"
+    ],
+    "registryNames": [],
+    "appPaths": [
+      "%LOCALAPPDATA%/Microsoft/WindowsApps/chatgpt-desktop.exe"
+    ]
+  },
+  "window": {
+    "titlePatterns": [
+      "ChatGPT",
+      "Codex"
+    ],
+    "processNames": [
+      "ChatGPT",
+      "chatgpt-desktop"
+    ]
+  }
+}

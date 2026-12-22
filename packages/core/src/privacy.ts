@@ -97,7 +97,7 @@ export function archiveSourcePatterns(manifests: AgentManifest[]): ArchiveSource
   for (const manifest of manifests) {
     for (const source of manifest.discover) {
       if (!source.parser) continue
-      for (const pattern of source.globs) {
+      for (const pattern of [...source.globs, ...(source.companionGlobs ?? [])]) {
         const key = manifest.id + '|' + pattern
         if (seen.has(key)) continue
         seen.add(key)

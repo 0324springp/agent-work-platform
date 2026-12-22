@@ -341,6 +341,45 @@ export const INSTALL_GUIDES: Record<string, AgentInstallGuide> = {
     verified: false,
     notes:
       '本次核对时该官方下载页无法打开，只给官方域名入口、未声称已验证；本应用只归档 ~/.codex 的 Codex rollout，普通 ChatGPT 聊天在云端，不读取浏览器 profile。'
+  },
+
+  'minimax-code-gui': {
+    agentId: 'minimax-code-gui',
+    officialUrl: 'https://agent.minimax.io/docs/code/get-started/download',
+    officialUrlLabel: 'MiniMax Code 官方下载与安装文档（桌面端与 CLI 共用）',
+    method: 'download',
+    commands: [
+      {
+        label: '打开官方下载页（国内版）',
+        command: 'https://code.minimax.cn/about'
+      },
+      {
+        label: '打开官方下载页（海外版）',
+        command: 'https://code.minimax.io/about'
+      }
+    ],
+    verified: true,
+    verifiedAt: '2026-12-21',
+    evidence:
+      'https://agent.minimax.io/docs/code/get-started/download.md（Download 段 China site / Global site → https://code.minimax.cn/about、https://code.minimax.io/about；Windows 10 及以上）',
+    notes:
+      '桌面端与 CLI 共用同一官方下载入口；本机实测桌面端注册表卸载项为 MiniMax Code 3.1.23，安装目录由注册表项定位（不在固定 Program Files 路径）。'
+  },
+
+  'chatgpt-gui': {
+    agentId: 'chatgpt-gui',
+    officialUrl: 'https://chatgpt.com/download/',
+    officialUrlLabel: 'ChatGPT 官方下载页（桌面端）',
+    method: 'download',
+    commands: [
+      {
+        label: '打开 ChatGPT 官方下载页（桌面端 / 移动端）',
+        command: 'https://chatgpt.com/download/'
+      }
+    ],
+    verified: false,
+    notes:
+      '本次核对时该官方下载页无法打开，只给官方域名入口、未声称已验证。本机实测桌面端为 Microsoft Store 包 OpenAI.Codex（Appx 显示名 ChatGPT，应用目录 app/ChatGPT.exe，执行别名 chatgpt-desktop.exe）；普通 ChatGPT 网页聊天在云端，不读取浏览器 profile。'
   }
 }
 

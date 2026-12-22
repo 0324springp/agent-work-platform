@@ -31,6 +31,8 @@ import { discoverArchiveSources, archiveWatchRoots } from './sources'
 import { importOpenCodeDb, type ArchiveImportErrorReporter } from './opencode'
 import { importZCodeDb } from './zcode'
 import { importAntigravityGuiDb } from './antigravity-gui'
+import { importMiniMaxGuiDb } from './minimax-code-gui'
+import { importChatGptGuiDb } from './chatgpt-gui'
 import { decompressZstdFrames, looksLikeZstd } from './zstd'
 
 const log = createLogger('archive')
@@ -47,7 +49,9 @@ const SQLITE_IMPORTERS: Record<
 > = {
   opencode: importOpenCodeDb,
   zcode: importZCodeDb,
-  'antigravity-gui': importAntigravityGuiDb
+  'antigravity-gui': importAntigravityGuiDb,
+  'minimax-code-gui': importMiniMaxGuiDb,
+  'chatgpt-gui': importChatGptGuiDb
 }
 
 /** 各 SQLite 源的增量标记（mtime:size），避免每次启动重扫大库 */
@@ -57,7 +61,9 @@ function sqliteMarkerKey(parserId: string): string {
 const SQLITE_MARKER_KEYS = [
   'archive.opencode.source',
   'archive.sqlite.zcode.source',
-  'archive.sqlite.antigravity-gui.source'
+  'archive.sqlite.antigravity-gui.source',
+  'archive.sqlite.minimax-code-gui.source',
+  'archive.sqlite.chatgpt-gui.source'
 ]
 
 /** 默认保留窗口：一年 / 单会话 2 万条事件 */
