@@ -67,6 +67,9 @@ const api: AwpApi = {
     write: (input) => invoke(IPC.ptyWrite, input),
     resize: (input) => invoke(IPC.ptyResize, input)
   },
+  embed: {
+    setAppOverlay: (active) => invoke(IPC.embedSetAppOverlay, { active })
+  },
   archive: {
     import: (agentId) => invoke(IPC.archiveImport, { agentId }),
     status: () => invoke(IPC.archiveStatus),

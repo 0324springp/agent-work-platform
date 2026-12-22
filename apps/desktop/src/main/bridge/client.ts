@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import net from 'node:net'
 import { join, resolve } from 'node:path'
 import {
+  BRIDGE_MINOR_OVERLAY_DEMOTE,
   BRIDGE_PROTOCOL,
   evaluateBridgeHello,
   IPC,
@@ -391,6 +392,35 @@ export class BridgeClient {
       const result = await this.call<{ ok: boolean }>('window.overlayRestore', state)
       return result?.ok === true
     } catch {
+      return false
+    }
+  }
+
+  /**
+   * 对端是否支持某个次版本引入的方法。
+   * 协议 1.0 的桥不认识 window.overlayDemote，调用前必须先看 minor。
+   */
+  supportsMinor(minor: number): boolean {
+    const negotiated = this.negotiated
+    if (!negotiated) return false
+    return negotiated.minor >= minor
+  }
+
+  /**
+   * 应用内浮层打开时把浮层压到主窗口之下（协议 1.1 引入）。
+   * 旧桥不认识这个方法：返回 false，由调用方退化成「临时隐藏」。
+   */
+  async overlayDemote(targetHwnd: number, parentHwnd: number): Promise<boolean> {
+    if (!(await this.ensureStarted())) return false
+    if (!this.supportsMinor(BRIDGE_MINOR_OVERLAY_DEMOTE)) return false
+    try {
+      const result = await this.call<{ ok: boolean }>('window.overlayDemote', {
+        targetHwnd,
+        parentHwnd
+      })
+      return result?.ok === true
+    } catch (error) {
+      log.debug('overlayDemote 调用失败', { error: String(error) })
       return false
     }
   }

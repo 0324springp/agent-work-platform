@@ -23,13 +23,17 @@ interface EmbedBinding {
   pid: number
   targetHwnd: number
   rect: { x: number; y: number; width: number; height: number }
-  /** 当前是否显示（主窗口最小化、切到其它会话时为 false） */
+  /** 当前是否显示（主窗口最小化、切到其它会话、应用内浮层打开时为 false） */
   visible: boolean
   /** 渲染层是否希望它显示：切换会话只把 active 置 false，嵌入关系保留 */
   active: boolean
   kind: EmbedKind
   /** bridge 记录的原始状态，用于 bridge 崩溃后还原 */
   original: EmbedStateInfo | OverlayStateInfo | null
+  /** 降级不可用时的退路：应用内浮层打开期间临时隐藏 */
+  hiddenByOverlay: boolean
+  /** 当前处于降级态（owner 被我们主动清零，浮层压在主窗口之下） */
+  degraded: boolean
 }
 
 interface Rect {
@@ -49,6 +53,10 @@ class EmbedManager {
   /** 渲染层期望的可见性；切换会话时为 false，用于处理「嵌入尚未完成就切走」的竞态 */
   private requested = new Map<string, boolean>()
   private clientSize: { width: number; height: number } | null = null
+  /** 主窗口是否最小化：只影响实际显示，不改渲染层的 active 期望 */
+  private minimized = false
+  /** 应用内浮层（设置面板等）是否打开：打开时被接管的窗口必须让位 */
+  private appOverlayOpen = false
   private healthTimer: ReturnType<typeof setInterval> | null = null
   private generation = 0
   private interrupted = new Map<string, EmbedBinding>()
@@ -105,6 +113,10 @@ class EmbedManager {
     window.on('blur', () => void this.handleBlur())
     window.on('minimize', () => void this.setAllVisible(false))
     window.on('restore', () => void this.setAllVisible(true))
+    // 渲染层重载：应用内浮层状态随之作废，避免浮层一直停在降级态
+    window.webContents.on?.('did-start-loading', () => {
+      void this.setAppOverlay(false)
+    })
     window.on('closed', () => this.dispose())
   }
 
@@ -140,9 +152,9 @@ class EmbedManager {
     if (existing && existing.targetHwnd === session.hwnd) {
       existing.rect = rect
       existing.active = true
-      existing.visible = true
+      // 显示状态不能在这里直接置 true：应用内浮层打开或主窗口最小化时都不该显示
       const ok = await this.applyBounds(existing)
-      if (ok) await this.setBindingVisible(existing, true)
+      if (ok) await this.syncVisibility(existing)
       return ok
     }
     if (existing) await this.detachBinding(existing)
@@ -171,7 +183,7 @@ class EmbedManager {
     // 被误判成 child 后 SetParent 会黑屏。延迟复查一次，若已变成 DComp 则改走浮层嵌入。
     if (binding.kind === 'child') this.scheduleDcompRecheck(binding)
     // attach 会强制显示窗口；如果渲染层已经切走，立刻隐藏，但保留嵌入关系
-    if (!binding.active) await this.setBindingVisible(binding, false)
+    await this.syncVisibility(binding)
     if (binding.kind === 'overlay') {
       // 目标应用仍在使用 DirectComposition：浮层嵌入可用性较差，提示用户重启应用
       broadcastEmbedHint(session.id, 'overlay-dcomp')
@@ -215,7 +227,8 @@ class EmbedManager {
 
     const { style, parent } = info
     const binding: EmbedBinding = {
-      sessionId, pid: ownerPid, targetHwnd: hwnd, rect, visible: active, active, kind, original: null
+      sessionId, pid: ownerPid, targetHwnd: hwnd, rect, visible: active, active, kind, original: null,
+      hiddenByOverlay: false, degraded: false
     }
     if (info.rect && style !== undefined && parent !== undefined && info.exstyle !== undefined) {
       const saved = { style, exstyle, rect: info.rect }
@@ -231,7 +244,7 @@ class EmbedManager {
         : await bridge.embedWindow(params)
       if (!original || generation !== this.generation) return null
       binding.original = original
-      if (kind === 'overlay') await bridge.overlayRaise(hwnd, true)
+      if (kind === 'overlay') await this.raiseBinding(binding, true)
       return generation === this.generation ? binding : null
     } finally {
       if (this.attaching.get(sessionId) === binding) this.attaching.delete(sessionId)
@@ -276,8 +289,9 @@ class EmbedManager {
           this.bindings.set(binding.sessionId, next)
           this.startHealthCheck()
           // 恢复渲染层的可见意图：查询期间用户可能已切走会话
-          const requested = this.requested.get(binding.sessionId) ?? wasActive
-          await this.setBindingVisible(next, requested)
+          this.requested.set(binding.sessionId, wasActive)
+          await this.syncVisibility(next)
+          await this.raiseBinding(next, true)
           if (next.kind === 'overlay') broadcastEmbedHint(binding.sessionId, 'overlay-dcomp')
         }
       })().catch((error) => log.debug('嵌入复查中断', { error: String(error) }))
@@ -317,10 +331,46 @@ class EmbedManager {
     const binding = this.bindings.get(sessionId)
     if (!binding) return
     binding.active = visible
-    binding.visible = visible
-    await this.setBindingVisible(binding, visible)
+    // 显示与否由「渲染层期望 + 主窗口是否最小化 + 有没有应用内浮层」共同决定
+    await this.syncVisibility(binding)
     // 隐藏时如果键盘焦点还在目标窗口，交回工作台，否则按键会继续发给不可见窗口
     if (!visible) this.window?.webContents.focus()
+  }
+
+  /**
+   * 渲染层通知：应用内浮层（设置面板 / 体检 / 首次向导 / 二次确认）打开或关闭。
+   *
+   * 打开期间，被接管的第三方窗口必须让位，否则会盖住工作台自己的界面：
+   * - 浮层嵌入（overlay）：退出 TOPMOST 并压到主窗口之下，浮层本身继续运行；
+   * - 子窗口嵌入（child）：子窗口永远画在主窗口内容之上，只能临时隐藏。
+   * 关闭时全部恢复原状：浮层重新挂回主窗口并置顶，子窗口重新显示。
+   */
+  async setAppOverlay(open: boolean): Promise<void> {
+    if (this.appOverlayOpen === open) return
+    this.appOverlayOpen = open
+    log.info(open ? '应用内浮层打开，被接管窗口让位' : '应用内浮层关闭，被接管窗口恢复')
+    for (const binding of this.bindings.values()) {
+      await this.raiseBinding(binding, this.window?.isFocused() === true)
+      await this.syncVisibility(binding)
+    }
+  }
+
+  /** 绑定当前是否应该显示：渲染层期望 + 主窗口没最小化 + 没被应用内浮层压住 */
+  private shouldShow(binding: EmbedBinding): boolean {
+    if (!binding.active) return false
+    if (this.minimized) return false
+    // 子窗口嵌入的窗口永远画在主窗口内容之上，只能临时隐藏；
+    // 浮层走降级（压到主窗口之下），只有降级不可用时才退化成隐藏。
+    if (this.appOverlayOpen && (binding.kind === 'child' || binding.hiddenByOverlay)) return false
+    return true
+  }
+
+  /** 让绑定的实际显示状态与当前状态对齐 */
+  private async syncVisibility(binding: EmbedBinding): Promise<void> {
+    const next = this.shouldShow(binding)
+    if (next === binding.visible) return
+    binding.visible = next
+    await this.setBindingVisible(binding, next)
   }
 
   async detach(sessionId: string): Promise<void> {
@@ -355,6 +405,8 @@ class EmbedManager {
 
   dispose(): void {
     this.generation++
+    this.appOverlayOpen = false
+    this.minimized = false
     this.interrupted.clear()
     this.attaching.clear()
     this.pending.clear()
@@ -388,13 +440,36 @@ class EmbedManager {
 
   /** 主窗口最小化 / 还原：只影响实际显示，不改渲染层的 active 期望 */
   private async setAllVisible(visible: boolean): Promise<void> {
+    this.minimized = !visible
     for (const binding of this.bindings.values()) {
-      const next = visible && binding.active
-      if (next === binding.visible) continue
-      binding.visible = next
-      await this.setBindingVisible(binding, next)
+      await this.syncVisibility(binding)
     }
     if (visible && this.window?.isFocused()) await this.raiseOverlays(true)
+  }
+
+  /**
+   * 让单个浮层回到应有的层级。
+   * 应用内浮层打开时：浮层退出 TOPMOST 并压到主窗口之下，把位置让给设置面板。
+   */
+  private async raiseBinding(binding: EmbedBinding, topmost: boolean): Promise<void> {
+    if (binding.kind !== 'overlay') return
+    if (this.appOverlayOpen) {
+      const demoted = await bridge.overlayDemote(binding.targetHwnd, this.parentHwnd)
+      if (demoted) {
+        binding.degraded = true
+        return
+      }
+      // 旧桥（协议 1.0）不支持降级：退化成临时隐藏，保证工作台自己的界面不被遮挡
+      binding.hiddenByOverlay = true
+      log.warn('浮层降级不可用，改为临时隐藏', {
+        sessionId: binding.sessionId,
+        hwnd: binding.targetHwnd
+      })
+      return
+    }
+    binding.hiddenByOverlay = false
+    binding.degraded = false
+    await bridge.overlayRaise(binding.targetHwnd, topmost)
   }
 
   private async reapplyOverlays(): Promise<void> {
@@ -407,7 +482,7 @@ class EmbedManager {
   private async raiseOverlays(topmost: boolean): Promise<void> {
     for (const binding of this.bindings.values()) {
       if (binding.kind !== 'overlay' || !binding.active) continue
-      await bridge.overlayRaise(binding.targetHwnd, topmost)
+      await this.raiseBinding(binding, topmost)
     }
   }
 
@@ -459,6 +534,8 @@ class EmbedManager {
       if (binding.kind === 'overlay') {
         const info = await bridge.windowInfo(binding.targetHwnd)
         if (this.bindings.get(binding.sessionId) !== binding) continue
+        // 降级期间 owner 是我们自己清零的：不是目标应用解除嵌入，不能当成嵌入丢失
+        if (binding.degraded) continue
         if (info?.exists && (info.parent ?? 0) !== this.parentHwnd) {
           this.bindings.delete(binding.sessionId)
           this.stopHealthCheckIfIdle()
@@ -531,7 +608,7 @@ class EmbedManager {
       return
     }
     this.bindings.set(binding.sessionId, next)
-    if (!next.active) await this.setBindingVisible(next, false)
+    await this.syncVisibility(next)
     updateSession(binding.sessionId, { hwnd: window.hwnd })
     log.info('目标窗口重建后已重新嵌入', {
       sessionId: binding.sessionId,

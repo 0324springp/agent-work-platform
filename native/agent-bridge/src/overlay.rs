@@ -14,8 +14,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetParent, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
     GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE,
-    SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SW_HIDE, SW_SHOWNOACTIVATE,
 };
 
 const WS_CAPTION: isize = 0x00C0_0000;
@@ -79,6 +79,15 @@ pub struct RaiseParams {
     pub topmost: bool,
 }
 
+/// 降级：浮层退出 TOPMOST，并压到工作台主窗口之下
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DepthParams {
+    pub target_hwnd: i64,
+    /// 降级后浮层压在谁下面（工作台主窗口句柄）
+    pub parent_hwnd: i64,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreParams {
@@ -116,6 +125,10 @@ struct OverlayState {
     style: isize,
     exstyle: isize,
     rect: RECT,
+    /// 嵌入后的 owner（工作台主窗口句柄）。降级期间 owner 被清零，恢复时写回这里。
+    embed_owner: isize,
+    /// true = 已降级：普通顶层窗口（不再是 owned），压在工作台主窗口之下。
+    degraded: bool,
 }
 
 static OVERLAYS: OnceLock<Mutex<HashMap<isize, OverlayState>>> = OnceLock::new();
@@ -181,17 +194,23 @@ fn screen_origin(parent: HWND, x: i32, y: i32) -> Result<POINT> {
     Ok(origin)
 }
 
-fn apply_bounds(target: HWND, x: i32, y: i32, width: i32, height: i32) -> Result<()> {
+/// keep_zorder = true 时只挪位置，不改层级。
+/// 降级期间必须保持这一点：HWND_TOP 会把浮层重新抬到主窗口之上，又盖住设置面板。
+fn apply_bounds(
+    target: HWND,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    keep_zorder: bool,
+) -> Result<()> {
     unsafe {
-        SetWindowPos(
-            target,
-            Some(HWND_TOP),
-            x,
-            y,
-            width,
-            height,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED,
-        )
+        let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED;
+        if keep_zorder {
+            SetWindowPos(target, None, x, y, width, height, flags | SWP_NOZORDER)
+        } else {
+            SetWindowPos(target, Some(HWND_TOP), x, y, width, height, flags)
+        }
         .context("SetWindowPos failed")?;
         let _ = RedrawWindow(
             Some(target),
@@ -249,7 +268,7 @@ pub fn attach(params: AttachParams) -> Result<Value> {
         SetWindowLongPtrW(target, GWL_STYLE, new_style);
         SetWindowLongPtrW(target, GWL_EXSTYLE, new_exstyle);
     }
-    if let Err(error) = apply_bounds(target, origin.x, origin.y, params.width, params.height) {
+    if let Err(error) = apply_bounds(target, origin.x, origin.y, params.width, params.height, false) {
         unsafe {
             SetWindowLongPtrW(target, GWLP_HWNDPARENT, original_owner);
             SetWindowLongPtrW(target, GWL_STYLE, style);
@@ -260,6 +279,7 @@ pub fn attach(params: AttachParams) -> Result<Value> {
                 rect.top,
                 rect.right - rect.left,
                 rect.bottom - rect.top,
+                false,
             );
         }
         return Err(error);
@@ -270,6 +290,8 @@ pub fn attach(params: AttachParams) -> Result<Value> {
         style,
         exstyle,
         rect,
+        embed_owner: parent.0 as isize,
+        degraded: false,
     };
     let info = info_of(&state);
     map.insert(params.target_hwnd as isize, state);
@@ -285,12 +307,15 @@ pub fn attach(params: AttachParams) -> Result<Value> {
             let owner = unsafe { GetParent(target) }
                 .map(|hwnd| hwnd.0 as i64)
                 .unwrap_or(0);
-            if owner != parent_raw {
+            // 降级期间 owner 已被清空（浮层是普通顶层窗口），此时仍要跟随主窗口挪位置，
+            // 但不能改层级，否则会把浮层重新抬到主窗口之上。
+            let degraded = overlay_degraded(target_raw);
+            if owner != parent_raw && !degraded {
                 return;
             }
             let parent = wnd(parent_raw);
             if let Ok(origin) = screen_origin(parent, x, y) {
-                let _ = apply_bounds(target, origin.x, origin.y, width, height);
+                let _ = apply_bounds(target, origin.x, origin.y, width, height, degraded);
             }
         }
     });
@@ -298,12 +323,14 @@ pub fn attach(params: AttachParams) -> Result<Value> {
 }
 
 pub fn set_bounds(params: BoundsParams) -> Result<Value> {
-    let parent_owner = {
+    // 用记录下来的 embed_owner 换算屏幕坐标：降级期间实时 owner 已被清空，
+    // 直接读 owner 会把坐标算到桌面原点上。
+    let (parent_owner, degraded) = {
         let map = overlays().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !map.contains_key(&(params.target_hwnd as isize)) {
+        let Some(state) = map.get(&(params.target_hwnd as isize)) else {
             return Err(anyhow!("window is not overlay-embedded"));
-        }
-        unsafe { GetWindowLongPtrW(wnd(params.target_hwnd), GWLP_HWNDPARENT) }
+        };
+        (state.embed_owner, state.degraded)
     };
     let origin = screen_origin(HWND(parent_owner as _), params.x, params.y)?;
     apply_bounds(
@@ -312,8 +339,19 @@ pub fn set_bounds(params: BoundsParams) -> Result<Value> {
         origin.y,
         params.width,
         params.height,
+        degraded,
     )?;
     Ok(json!({ "ok": true }))
+}
+
+/// 某个浮层当前是否处于降级状态
+fn overlay_degraded(target_hwnd: i64) -> bool {
+    overlays()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&(target_hwnd as isize))
+        .map(|state| state.degraded)
+        .unwrap_or(false)
 }
 
 pub fn set_visible(params: VisibleParams) -> Result<Value> {
@@ -335,15 +373,23 @@ pub fn set_visible(params: VisibleParams) -> Result<Value> {
 
 /// Chromium / DirectComposition 窗口可能被 owner 的渲染表面盖住。
 /// 在 owner 获得焦点时把浮层置顶，失去焦点时恢复普通层级。
+///
+/// 浮层处于降级状态时，这里顺带把它恢复成 owned 窗口：
+/// 降级期间它是普通顶层窗口，不挂回主窗口就盖不住预览区。
 pub fn raise(params: RaiseParams) -> Result<Value> {
-    if !overlays()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .contains_key(&(params.target_hwnd as isize))
-    {
+    let mut map = overlays().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(state) = map.get_mut(&(params.target_hwnd as isize)) else {
         return Ok(json!({ "ok": false, "reason": "not-overlay" }));
+    };
+    let embed_owner = state.embed_owner;
+    let degraded = state.degraded;
+    if degraded {
+        state.degraded = false;
     }
     unsafe {
+        if degraded {
+            SetWindowLongPtrW(wnd(params.target_hwnd), GWLP_HWNDPARENT, embed_owner);
+        }
         SetWindowPos(
             wnd(params.target_hwnd),
             Some(if params.topmost {
@@ -351,6 +397,48 @@ pub fn raise(params: RaiseParams) -> Result<Value> {
             } else {
                 HWND_NOTOPMOST
             }),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+        .context("SetWindowPos failed")?;
+    }
+    Ok(json!({ "ok": true }))
+}
+
+/// 应用内浮层（设置面板等）打开时降级：浮层退出 TOPMOST，并压到工作台主窗口之下。
+///
+/// owned 窗口永远画在 owner 之上，想让工作台自己的界面盖住浮层，就必须先解除 owner；
+/// 降级期间浮层是普通顶层窗口，恢复时再挂回主窗口并重新置顶。
+pub fn demote(params: DepthParams) -> Result<Value> {
+    let target = wnd(params.target_hwnd);
+    let parent = wnd(params.parent_hwnd);
+    if parent.0.is_null() {
+        return Err(anyhow!("parentHwnd invalid"));
+    }
+    let mut map = overlays().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(state) = map.get_mut(&(params.target_hwnd as isize)) else {
+        return Ok(json!({ "ok": false, "reason": "not-overlay" }));
+    };
+    state.degraded = true;
+    unsafe {
+        // 先退出 TOPMOST 层，再解除 owner，最后放到主窗口正下方
+        SetWindowPos(
+            target,
+            Some(HWND_NOTOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+        .context("SetWindowPos failed")?;
+        SetWindowLongPtrW(target, GWLP_HWNDPARENT, 0);
+        SetWindowPos(
+            target,
+            Some(parent),
             0,
             0,
             0,
@@ -393,6 +481,7 @@ fn restore_window(
             rect.top,
             rect.right - rect.left,
             rect.bottom - rect.top,
+            false,
         );
     }
 }

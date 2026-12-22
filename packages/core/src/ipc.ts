@@ -82,6 +82,11 @@ export const embedVisibleSchema = z.object({
   visible: z.boolean()
 })
 
+/** 应用内浮层开关：true = 有应用内模态 / 浮层界面正显示，被接管的窗口要让位 */
+export const embedSetAppOverlaySchema = z.object({
+  active: z.boolean()
+})
+
 export const archiveImportSchema = z
   .object({ agentId: z.string().min(1).optional() })
   .default({})

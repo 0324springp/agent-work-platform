@@ -49,6 +49,8 @@ export const IPC = {
   sessionsEmbedUpdate: 'sessions:embed-update',
   sessionsEmbedDetach: 'sessions:embed-detach',
   sessionsEmbedVisible: 'sessions:embed-visible',
+  /** 应用内浮层（设置面板等）打开 / 关闭：主进程据此调整被接管窗口的层级 */
+  embedSetAppOverlay: 'embed:set-app-overlay',
   sessionsScrollback: 'sessions:scrollback',
   sessionsSaveTranscript: 'sessions:save-transcript',
 

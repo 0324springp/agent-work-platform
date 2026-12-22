@@ -46,7 +46,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// - 主版本不同不兼容，握手应答 `ok:false, code:"protocol_mismatch"`；
 /// - `minor` 向客户端报告，客户端可据此做方法级降级，桥侧不做拒绝。
 const PROTOCOL_MAJOR: u32 = 1;
-const PROTOCOL_MINOR: u32 = 0;
+// 1.1：新增 window.overlayDemote（应用内浮层打开时把浮层压到主窗口之下）
+const PROTOCOL_MINOR: u32 = 1;
 
 fn protocol() -> Value {
     json!({ "major": PROTOCOL_MAJOR, "minor": PROTOCOL_MINOR })
@@ -225,6 +226,7 @@ fn dispatch(method: &str, params: Value) -> Result<Value> {
         "window.overlayDetach" => overlay::detach(serde_json::from_value(params)?),
         "window.overlayRestore" => overlay::restore(serde_json::from_value(params)?),
         "window.overlayRaise" => overlay::raise(serde_json::from_value(params)?),
+        "window.overlayDemote" => overlay::demote(serde_json::from_value(params)?),
         "window.foreground" => overlay::foreground(),
         "window.dump" => window::dump(),
         "window.focus" => window::focus(serde_json::from_value(params)?),
@@ -459,7 +461,7 @@ mod tests {
         assert_eq!(response["code"], json!("protocol_mismatch"));
         let message = response["message"].as_str().unwrap();
         assert!(message.contains("v2.0"), "报错要包含客户端版本: {message}");
-        assert!(message.contains("v1.0"), "报错要包含 bridge 版本: {message}");
+        assert!(message.contains("v1.1"), "报错要包含 bridge 版本: {message}");
         assert!(message.contains("不兼容"), "报错要说明原因: {message}");
     }
 
@@ -530,9 +532,9 @@ mod tests {
         };
         let mut ready = false;
         let denied = send(&mut ready, 1, "ping", json!({}));
-        assert!(denied["error"]["message"].as_str().unwrap().contains("v1.0"));
+        assert!(denied["error"]["message"].as_str().unwrap().contains("v1.1"));
         let reply = send(&mut ready, 0, "hello", client_hello(1, 7));
-        assert_eq!(reply["result"]["protocol"], json!({ "major": 1, "minor": 0 }));
+        assert_eq!(reply["result"]["protocol"], json!({ "major": 1, "minor": 1 }));
         assert_eq!(send(&mut ready, 2, "ping", json!({}))["result"]["ok"], true);
         let mut other_pipe = false;
         assert!(send(&mut other_pipe, 1, "ping", json!({}))["error"].is_object());
@@ -546,5 +548,22 @@ mod tests {
     fn dispatch_hello_经统一入口可用() {
         let response = dispatch("hello", client_hello(1, 0)).unwrap();
         assert_eq!(response["ok"], json!(true));
+    }
+
+    #[test]
+    fn 浮层降级方法已注册且对未嵌入窗口安全返回() {
+        // 降级是新增方法：未浮层嵌入的窗口必须安全返回 not-overlay，不能 panic
+        let response = dispatch(
+            "window.overlayDemote",
+            json!({ "targetHwnd": 12345, "parentHwnd": 678 }),
+        )
+        .unwrap();
+        assert_eq!(response["ok"], json!(false));
+        assert_eq!(response["reason"], json!("not-overlay"));
+
+        let raised = dispatch("window.overlayRaise", json!({ "targetHwnd": 12345, "topmost": true }))
+            .unwrap();
+        assert_eq!(raised["ok"], json!(false));
+        assert_eq!(raised["reason"], json!("not-overlay"));
     }
 }

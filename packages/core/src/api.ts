@@ -110,6 +110,13 @@ export interface AwpApi {
     write(input: PtyWriteInput): Promise<void>
     resize(input: PtyResizeInput): Promise<void>
   }
+  embed: {
+    /**
+     * 通知主进程：应用内浮层（设置面板 / 体检 / 首次向导 / 二次确认等）已打开 / 关闭。
+     * 打开期间被接管的第三方窗口必须让位，不能盖住工作台自己的界面。
+     */
+    setAppOverlay(active: boolean): Promise<void>
+  }
   archive: {
     import(agentId?: string): Promise<ArchiveStatus>
     status(): Promise<ArchiveStatus>

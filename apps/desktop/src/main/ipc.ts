@@ -18,6 +18,7 @@ import {
   changeHunkSchema,
   changeRefreshSchema,
   changeSetIdSchema,
+  embedSetAppOverlaySchema,
   embedVisibleSchema,
   gitCommitSchema,
   gitDiffSchema,
@@ -455,6 +456,10 @@ export function registerIpc(): void {
 
   handle(IPC.sessionsEmbedVisible, embedVisibleSchema, async ({ sessionId, visible }) => {
     await embedManager.setVisible(sessionId, visible)
+  })
+
+  handle(IPC.embedSetAppOverlay, embedSetAppOverlaySchema, async ({ active }) => {
+    await embedManager.setAppOverlay(active)
   })
 
   handle(IPC.sessionsRemove, sessionIdSchema, async ({ sessionId }) => {

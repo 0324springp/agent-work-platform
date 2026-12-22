@@ -5,7 +5,13 @@
  * minor，未知方法按功能降级。删除字段、改变语义或新增必填项必须升主版本。
  * 修改时同步 native/agent-bridge/src/main.rs 和该目录 README。
  */
-export const BRIDGE_PROTOCOL = { major: 1, minor: 0 } as const
+export const BRIDGE_PROTOCOL = { major: 1, minor: 1 } as const
+
+/**
+ * window.overlayDemote 在协议 1.1 引入：应用内浮层打开时把浮层压到主窗口之下。
+ * 调用前先看对端 minor；旧桥（1.0）不认识这个方法，按方法级降级处理。
+ */
+export const BRIDGE_MINOR_OVERLAY_DEMOTE = 1
 
 export interface BridgeProtocolVersion {
   major: number

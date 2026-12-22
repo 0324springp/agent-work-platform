@@ -181,7 +181,7 @@ test('假 bridge：版本不兼容 → 明确报错（双方版本+原因），�
   assert.equal(client.getNegotiatedProtocol(), null)
   const fatal = client.getFatalReason()
   assert.ok(fatal, '必须留下不可自愈原因')
-  assert.match(fatal!, /v1\.0/, '报错要包含本端版本')
+  assert.match(fatal!, /v1\.1/, '报错要包含本端版本')
   assert.match(fatal!, /v2\.3/, '报错要包含对端版本')
   assert.match(fatal!, /不兼容/)
   // 桥侧给的 detail 也要透出
@@ -209,7 +209,7 @@ test('假 bridge：握手应答非法（缺协议字段）→ 握手失败不静
   const fatal = client.getFatalReason()
   assert.ok(fatal)
   assert.match(fatal!, /握手失败/)
-  assert.match(fatal!, /v1\.0/)
+  assert.match(fatal!, /v1\.1/)
 })
 
 test('假 bridge：socket 断开（被 kill）→ 自动重连，新握手成功后恢复 connected', async () => {
@@ -358,7 +358,7 @@ test('旧桥、假成功、错误 ID 和非法 minor 全部拒绝，不静默降
     await flush()
     assert.equal(await client.procState(1), null)
     assert.equal(client.getStatus(), 'unavailable')
-    assert.match(client.getStatusEvent()!.message, /桥接不可用.*v1\.0/)
+    assert.match(client.getStatusEvent()!.message, /桥接不可用.*v1\.1/)
     assert.match(client.getFatalReason()!, reason)
     assert.equal(connects, 1)
     assert.equal(kit.written.length, 1)
@@ -506,7 +506,7 @@ test('重连时 hello 无应答有超时，下一轮握手拒绝则停止退避'
   t.mock.timers.tick(600)
   await flush()
   assert.equal(client.getStatus(), 'unavailable')
-  assert.match(client.getFatalReason()!, /v1\.0.*v3\.2.*主版本不同/)
+  assert.match(client.getFatalReason()!, /v1\.1.*v3\.2.*主版本不同/)
   t.mock.timers.tick(60_000)
   await flush()
   assert.equal(sockets.length, 3)

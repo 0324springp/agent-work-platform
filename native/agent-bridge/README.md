@@ -36,12 +36,12 @@ JSON-RPC over named pipe，**NDJSON**（一行一条消息）。
 每条管道都从 JSON-RPC 2.0 的 `hello` 开始，握手专用 `id=0`，业务请求从 1 起。以下各行分别是请求、成功应答和另一条连接上的拒绝示例。
 
 ```jsonl
-{"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":{"major":1,"minor":0}}}
-{"jsonrpc":"2.0","id":0,"result":{"ok":true,"protocol":{"major":1,"minor":0},"version":"0.1.0","pid":1234}}
-{"jsonrpc":"2.0","id":0,"result":{"ok":false,"code":"protocol_mismatch","protocol":{"major":1,"minor":0},"message":"客户端协议 v2.3 与 bridge 协议 v1.0 主版本不同，不兼容。请使用配套版本的应用与 agent-bridge。"}}
+{"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":{"major":1,"minor":1}}}
+{"jsonrpc":"2.0","id":0,"result":{"ok":true,"protocol":{"major":1,"minor":1},"version":"0.1.0","pid":1234}}
+{"jsonrpc":"2.0","id":0,"result":{"ok":false,"code":"protocol_mismatch","protocol":{"major":1,"minor":1},"message":"客户端协议 v2.3 与 bridge 协议 v1.1 主版本不同，不兼容。请使用配套版本的应用与 agent-bridge。"}}
 ```
 
-- 当前协议为 **1.0**，与应用版本及 Cargo 包版本 `version` 独立。`major` 和 `minor` 都必须是无符号 32 位整数。更新协议时同步修改 `packages/core/src/bridge-protocol.ts`、`native/agent-bridge/src/main.rs`、双方测试和本文。
+- 当前协议为 **1.1**（1.1 新增 `window.overlayDemote`），与应用版本及 Cargo 包版本 `version` 独立。`major` 和 `minor` 都必须是无符号 32 位整数。更新协议时同步修改 `packages/core/src/bridge-protocol.ts`、`native/agent-bridge/src/main.rs`、双方测试和本文。
 - 同主版本双向兼容。次版本只添加可选字段和方法，调用新方法前检查对端次版本，未知方法按功能降级。删除字段、改变已有语义、新增必填项必须升主版本。
 - 跨主版本、非法字段、旧桥不认识 `hello` 时拒绝连接，显示双方协议版本或缺失原因并停止自动重试。客户端也校验成功应答。服务端在本管道握手通过前拒绝业务请求，包括 `ping`。应用和桥须一起更新，开发时注意优先加载的 release 二进制是否已重新构建。
 - 首次按需拉起。子进程退出或管道关闭后，客户端合并并发请求，每轮等待 **300、600、1200、2000 ms**，到顶后维持 2000 ms。只有进程已退出才重新拉起，保留仍存活的桥持有的 Job。新进程最多探测 4 次管道（每次最多 300 ms，间隔 100、200、400 ms），连上后 `hello` 限时 1500 ms。成功即清零，应用退出取消重连。
@@ -71,6 +71,13 @@ window.embedSetVisible {targetHwnd,visible}  → {ok}
 window.detach    {targetHwnd}                → {ok}
 window.restoreEmbed {targetHwnd,originalParent,style,exstyle,left,top,right,bottom} → {ok}
 window.exists    {hwnd}                      → {exists}
+window.overlayAttach {parentHwnd,targetHwnd,x,y,width,height} → {ok, state:{originalOwner,style,exstyle,rect}}
+window.overlaySetBounds {targetHwnd,x,y,width,height} → {ok}
+window.overlaySetVisible {targetHwnd,visible} → {ok}
+window.overlayRaise {targetHwnd,topmost}  → {ok}
+window.overlayDemote {targetHwnd,parentHwnd} → {ok}   （1.1：退出 TOPMOST 并压到 parentHwnd 之下）
+window.overlayDetach {targetHwnd}         → {ok}
+window.overlayRestore {targetHwnd,originalOwner,style,exstyle,left,top,right,bottom} → {ok}
 thumb.bind       {parentHwnd,targetHwnd,x,y,width,height} → {id}
 thumb.update     {id,x,y,width,height}       → {ok}
 thumb.unbind     {id}                        → {ok}

@@ -273,6 +273,12 @@ const REGISTRY: ChannelDefinition[] = [
     registered: true
   },
   {
+    channel: IPC.embedSetAppOverlay,
+    capability: 'write',
+    reason: '应用内浮层（设置面板等）开关：调整已嵌入窗口的层级与显隐；不触碰磁盘与进程',
+    registered: true
+  },
+  {
     channel: IPC.sessionsScrollback,
     capability: 'read',
     reason: '读取会话的终端回滚缓冲',

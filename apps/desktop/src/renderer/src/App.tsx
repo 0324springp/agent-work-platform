@@ -125,7 +125,8 @@ export default function App() {
     terminalPrefs,
     setTerminalPrefs,
     appearance,
-    view
+    view,
+    pendingConfirmation
   } = useApp()
   const [dismissedBridge, setDismissedBridge] = useState<typeof bridgeStatus>(null)
   const bridgeWarning = bridgeStatus?.status === 'unavailable' && bridgeStatus !== dismissedBridge
@@ -136,6 +137,14 @@ export default function App() {
   const [quickOpen, setQuickOpen] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
   const [layout, setLayout] = useState<PaneLayout>(readLayout)
+
+  // 应用内浮层（设置面板 / 体检 / 首次向导 / 快速派发 / 二次确认）打开时，
+  // 通知主进程把被接管的第三方窗口降级：否则第三方 GUI 窗口会盖住工作台自己的界面。
+  const appOverlayOpen =
+    settings || doctor || wizardOpen || quickOpen || pendingConfirmation !== null
+  useEffect(() => {
+    void window.awp.embed.setAppOverlay(appOverlayOpen)
+  }, [appOverlayOpen])
 
   // 宽度变化持久化；拖动过程中会频繁写入，用 localStorage 足够轻量
   useEffect(() => {
