@@ -8,8 +8,8 @@ import { claudeCodeParser } from './claude-code'
 import { geminiParser } from './gemini'
 import { copilotParser } from './copilot'
 import { antigravityCliParser } from './antigravity-cli'
-import { minimaxCodeParser } from './minimax-code'
-import { chatgptParser } from './chatgpt'
+import { minimaxCodeGuiJsonlParser } from './minimax-code-gui'
+import { chatGptGuiRolloutParser } from './chatgpt-gui'
 
 export * from './types'
 export * from './limits'
@@ -29,8 +29,8 @@ export {
   geminiParser,
   copilotParser,
   antigravityCliParser,
-  minimaxCodeParser,
-  chatgptParser
+  minimaxCodeGuiJsonlParser,
+  chatGptGuiRolloutParser
 }
 
 const registry = new Map<string, SessionParser>()
@@ -72,8 +72,8 @@ for (const parser of [
   geminiParser,
   copilotParser,
   antigravityCliParser,
-  minimaxCodeParser,
-  chatgptParser
+  minimaxCodeGuiJsonlParser,
+  chatGptGuiRolloutParser
 ]) {
   registerParser(parser)
 }

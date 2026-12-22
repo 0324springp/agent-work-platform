@@ -11,6 +11,7 @@ import type {
   ArchivedSession
 } from '@awp/core'
 import { IPC } from '@awp/core'
+import { AGENT_MANIFESTS } from '@awp/registry'
 import { DEFAULT_PARSE_LIMITS, getParser, parseFile, toRawPayload } from '@awp/parsers'
 import { createLogger } from '../logger'
 import {
@@ -70,8 +71,13 @@ const SQLITE_MARKER_KEYS = [
 const RETENTION_DAYS = 365
 const MAX_EVENTS_PER_SESSION = 20_000
 
-/** 归一化规则变化时递增，触发所有源文件重新导入 */
-const PARSER_VERSION = 5
+/**
+ * 归一化规则变化时递增，触发所有源文件重新导入。
+ * 6：minimax-code / chatgpt 两个条目下线，来源改由 minimax-code-gui /
+ * chatgpt-gui 接管 —— 归档里的 agentId 变了，必须整批重导，
+ * 否则旧条目留下的会话记录会和新条目导入的记录重复。
+ */
+const PARSER_VERSION = 6
 
 const emptyStatus = (): ArchiveStatus => ({
   running: false,
@@ -416,10 +422,20 @@ async function runImportLoop(agentId: string | undefined, signal: AbortSignal): 
       signal.throwIfAborted()
     }
 
-    // 源文件已被 Agent 删除 / 移走时，把归档条目一起清掉（只在全量扫描时做）
+    // 源文件已被 Agent 删除 / 移走，或所属 Agent 条目已下线时，把归档条目一起清掉
+    // （只在全量扫描时做）
     let removed = 0
     if (!agentId) {
+      const knownAgents = new Set(AGENT_MANIFESTS.map((manifest) => manifest.id))
       for (const session of listArchivedSessions()) {
+        // 已下线的 Agent 条目：旧版本归档里可能还留着它的会话记录。
+        // 条目下线后同一段历史改由接管它的新条目导入（上面先导入、这里后清理），
+        // 留着旧记录就是同一会话在历史里出现两份。
+        if (!knownAgents.has(session.agentId)) {
+          removeArchivedSession(session.id)
+          removed += 1
+          continue
+        }
         // SQLite 归档的 sourcePath 形如 `<db>#<sessionId>`，检查 # 前的真实文件
         const sourceFile = session.sourcePath.includes('#')
           ? session.sourcePath.slice(0, session.sourcePath.indexOf('#'))

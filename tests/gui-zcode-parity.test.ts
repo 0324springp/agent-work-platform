@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { getParser } from '../packages/parsers/src/index'
 import { archiveSourcePatterns } from '../packages/core/src/privacy'
@@ -28,21 +28,48 @@ const PRIVACY_MD = readFileSync(
   'utf8'
 )
 
+/** registry 里登记的全部 Agent id（直接从 manifest 目录读，避免 JSON import 问题） */
+const MANIFEST_IDS: string[] = readdirSync(
+  fileURLToPath(new URL('../packages/registry/agents/', import.meta.url))
+)
+  .filter((name) => name.endsWith('.json'))
+  .map(
+    (name) =>
+      JSON.parse(
+        readFileSync(
+          fileURLToPath(new URL('../packages/registry/agents/' + name, import.meta.url)),
+          'utf8'
+        )
+      ).id
+  )
+
 test('三个 GUI 条目都按 ZCode 形态接入：gui / window / embed / history-sqlite + SQLite 发现 + 窗口特征', () => {
-  const expected: Record<string, string> = {
-    'antigravity-gui': '%USERPROFILE%/.gemini/antigravity/conversations/*.db',
-    'minimax-code-gui': '%USERPROFILE%/.minimax/v2/sqlite/runtime-state.sqlite',
-    'chatgpt-gui': '%USERPROFILE%/.codex/state_5.sqlite'
+  const expected: Record<string, { pattern: string; capabilities: string[]; sources: number }> = {
+    'antigravity-gui': {
+      pattern: '%USERPROFILE%/.gemini/antigravity/conversations/*.db',
+      capabilities: ['window', 'embed', 'history-sqlite'],
+      sources: 1
+    },
+    'minimax-code-gui': {
+      pattern: '%USERPROFILE%/.minimax/v2/sqlite/runtime-state.sqlite',
+      capabilities: ['window', 'embed', 'history-sqlite', 'history-jsonl'],
+      sources: 2
+    },
+    'chatgpt-gui': {
+      pattern: '%USERPROFILE%/.codex/state_5.sqlite',
+      capabilities: ['window', 'embed', 'history-sqlite', 'history-jsonl'],
+      sources: 2
+    }
   }
-  for (const [id, pattern] of Object.entries(expected)) {
+  for (const [id, spec] of Object.entries(expected)) {
     const manifest = readJson('packages/registry/agents/' + id + '.json')
     assert.equal(manifest.id, id)
     assert.equal(manifest.kind, 'gui', id + ' 必须是 gui')
     assert.equal(manifest.control, 'window', id + ' 必须走 window 控制')
-    assert.deepEqual(manifest.capabilities, ['window', 'embed', 'history-sqlite'], id)
-    assert.equal(manifest.discover.length, 1, id + ' 只登记一个 SQLite 发现源')
-    assert.equal(manifest.discover[0].parser, id, id + ' 的 parser 与条目 id 对齐')
-    assert.ok(manifest.discover[0].globs.includes(pattern), id + ' 的 SQLite 路径与实测不一致')
+    assert.deepEqual(manifest.capabilities, spec.capabilities, id)
+    assert.equal(manifest.discover.length, spec.sources, id + ' 的发现源数量不对')
+    assert.equal(manifest.discover[0].parser, id, id + ' 的首个 parser 与条目 id 对齐')
+    assert.ok(manifest.discover[0].globs.includes(spec.pattern), id + ' 的 SQLite 路径与实测不一致')
     assert.ok(manifest.home.length > 0, id + ' 缺少 home 数据目录')
     assert.ok(manifest.installHints.appDataDirs.length > 0, id + ' 缺少 appDataDirs')
     assert.ok(
@@ -59,24 +86,68 @@ test('三个 GUI 条目都按 ZCode 形态接入：gui / window / embed / histor
   ])
   assert.ok(chatgpt.window.titlePatterns.includes('ChatGPT'))
   assert.ok(chatgpt.window.processNames.includes('ChatGPT'))
+  // 接管原 chatgpt 条目的压缩 rollout 来源
+  assert.equal(chatgpt.discover[1].parser, 'chatgpt-gui-rollout')
+  assert.deepEqual(chatgpt.discover[1].globs, [
+    '%USERPROFILE%/.codex/sessions/**/*.jsonl.zst',
+    '%USERPROFILE%/.codex/archived_sessions/**/*.jsonl.zst'
+  ])
 
   const minimax = readJson('packages/registry/agents/minimax-code-gui.json')
   assert.ok(minimax.window.titlePatterns.includes('MiniMax Code'))
   assert.ok(minimax.window.processNames.includes('MiniMax Code'))
   assert.ok(minimax.installHints.registryNames.includes('MiniMax Code'))
+  // 接管原 minimax-code 条目的会话日志来源
+  assert.equal(minimax.discover[1].parser, 'minimax-code-gui-jsonl')
+  assert.deepEqual(minimax.discover[1].globs, [
+    '%USERPROFILE%/.minimax/v2/sessions/**/messages.jsonl'
+  ])
 })
 
-test('保留既有 CLI / JSONL 条目：不替换、不作废已实现的解析路径', () => {
-  const minimax = readJson('packages/registry/agents/minimax-code.json')
-  assert.equal(minimax.discover[0].parser, 'minimax-code')
-  assert.equal(minimax.discover[0].globs[0], '%USERPROFILE%/.minimax/v2/sessions/**/messages.jsonl')
-  assert.ok(getParser('minimax-code'), 'minimax-code JSONL 解析器必须仍注册')
+test('minimax-code / chatgpt 两个条目已下线，来源改由 GUI 条目接管', () => {
+  // 条目彻底移除：manifest 文件、注册表、安装指引、旧解析器都不再保留
+  for (const id of ['minimax-code', 'chatgpt']) {
+    assert.equal(
+      existsSync(
+        fileURLToPath(
+          new URL('../packages/registry/agents/' + id + '.json', import.meta.url)
+        )
+      ),
+      false,
+      id + ' 的 manifest 必须删除'
+    )
+    assert.equal(
+      MANIFEST_IDS.includes(id),
+      false,
+      id + ' 必须不在注册表里'
+    )
+    assert.equal(getInstallGuide(id), null, id + ' 必须不在安装指引里')
+    assert.equal(getParser(id), undefined, id + ' 的旧解析器必须注销')
+  }
 
-  const chatgpt = readJson('packages/registry/agents/chatgpt.json')
-  assert.equal(chatgpt.discover[0].parser, 'chatgpt')
-  for (const glob of chatgpt.discover[0].globs) assert.ok(glob.endsWith('.jsonl.zst'))
-  assert.ok(getParser('chatgpt'), 'chatgpt rollout 解析器必须仍注册')
+  // 接管：GUI 条目登记了原条目的来源，并注册了对应解析器
+  const minimax = readJson('packages/registry/agents/minimax-code-gui.json')
+  assert.equal(minimax.discover[1].parser, 'minimax-code-gui-jsonl')
+  assert.ok(
+    minimax.discover[1].globs.includes(
+      '%USERPROFILE%/.minimax/v2/sessions/**/messages.jsonl'
+    ),
+    'MiniMax Code GUI 必须接管原 minimax-code 条目的会话日志来源'
+  )
+  assert.ok(getParser('minimax-code-gui-jsonl'), '接管后的 MiniMax JSONL 解析器必须注册')
 
+  const chatgpt = readJson('packages/registry/agents/chatgpt-gui.json')
+  assert.equal(chatgpt.discover[1].parser, 'chatgpt-gui-rollout')
+  for (const glob of chatgpt.discover[1].globs) assert.ok(glob.endsWith('.jsonl.zst'))
+  assert.ok(
+    chatgpt.discover[1].globs.includes(
+      '%USERPROFILE%/.codex/sessions/**/*.jsonl.zst'
+    ),
+    'ChatGPT GUI 必须接管原 chatgpt 条目的压缩 rollout 来源'
+  )
+  assert.ok(getParser('chatgpt-gui-rollout'), '接管后的 Codex rollout 解析器必须注册')
+
+  // 其余既有条目一律不动
   const antigravityCli = readJson('packages/registry/agents/antigravity-cli.json')
   assert.equal(antigravityCli.kind, 'cli')
   assert.ok(getParser('antigravity-cli'), 'Antigravity CLI 解析器保持不动')
@@ -95,14 +166,27 @@ test('新增 GUI 条目的读取源（含伴随库）进入 archiveSourcePattern
   const patterns = archiveSourcePatterns(MANIFESTS).map((item) => item.pattern)
   for (const expected of [
     '%USERPROFILE%/.minimax/v2/sqlite/runtime-state.sqlite',
+    '%USERPROFILE%/.minimax/v2/sessions/**/messages.jsonl',
     '%USERPROFILE%/.codex/state_5.sqlite',
-    '%USERPROFILE%/.codex/thread_history_1.sqlite'
+    '%USERPROFILE%/.codex/thread_history_1.sqlite',
+    '%USERPROFILE%/.codex/sessions/**/*.jsonl.zst',
+    '%USERPROFILE%/.codex/archived_sessions/**/*.jsonl.zst'
   ]) {
     assert.ok(patterns.includes(expected), 'archiveSourcePatterns 缺少 ' + expected)
     assert.ok(PRIVACY_MD.includes(expected), 'PRIVACY.md 缺少读取模式 ' + expected)
   }
   assert.ok(getInstallGuide('minimax-code-gui'), '缺少 minimax-code-gui 安装指引')
   assert.ok(getInstallGuide('chatgpt-gui'), '缺少 chatgpt-gui 安装指引')
+
+  // 已下线的两个条目不再出现在读取范围表里（表里只有 MiniMax Code GUI / ChatGPT GUI）
+  const rows = PRIVACY_MD.split(/\r?\n/).filter((line) => line.startsWith('| '))
+  const agentNames = rows
+    .map((line) => line.split('|')[1]?.trim() ?? '')
+    .filter((name) => name && name !== 'Agent' && !name.startsWith('---'))
+  assert.ok(!agentNames.includes('MiniMax Code'), 'PRIVACY.md 仍有已下线的 MiniMax Code 条目')
+  assert.ok(!agentNames.includes('ChatGPT'), 'PRIVACY.md 仍有已下线的 ChatGPT 条目')
+  assert.ok(agentNames.includes('MiniMax Code GUI'), 'PRIVACY.md 缺少 MiniMax Code GUI')
+  assert.ok(agentNames.includes('ChatGPT GUI'), 'PRIVACY.md 缺少 ChatGPT GUI')
 })
 
 test('MiniMax Code GUI SQLite 行解析：过滤合成消息与内部行，解出思考 / 文本 / 工具调用与用量', () => {

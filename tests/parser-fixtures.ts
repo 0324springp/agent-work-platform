@@ -43,8 +43,8 @@ export const TEXT_AGENTS = [
   'workbuddy',
   'qoder',
   'antigravity-cli',
-  'minimax-code',
-  'chatgpt'
+  'minimax-code-gui-jsonl',
+  'chatgpt-gui-rollout'
 ] as const
 
 /** SQLite 来源的 Agent（行快照形式的样本） */
@@ -136,7 +136,7 @@ export interface FixtureSummary {
 
 /** 回退标题里带本地化日期，统一归一，避免基线随机器/语言变化 */
 const FALLBACK_TITLE =
-  /^(pi|Claude Code|Codex|Gemini CLI|Copilot CLI|deepseekHarness|WorkBuddy|Qoder 子代理|Qoder|OpenCode|ZCode|Antigravity CLI|Antigravity GUI|MiniMax Code|ChatGPT) · .+$/
+  /^(pi|Claude Code|Codex|Gemini CLI|Copilot CLI|deepseekHarness|WorkBuddy|Qoder 子代理|Qoder|OpenCode|ZCode|Antigravity CLI|Antigravity GUI|MiniMax Code GUI|ChatGPT GUI) · .+$/
 
 export function normalizeTitle(title: string): string {
   return FALLBACK_TITLE.test(title) ? '<fallback>' : title

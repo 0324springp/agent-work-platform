@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { getParser, parseFile, sniffParser } from '../packages/parsers/src/index'
 import { antigravityCliParser } from '../packages/parsers/src/antigravity-cli'
 import { parseAntigravityGuiSession, type AntigravityGuiStepRow } from '../packages/parsers/src/antigravity-gui'
-import { minimaxCodeParser } from '../packages/parsers/src/minimax-code'
-import { chatgptParser } from '../packages/parsers/src/chatgpt'
+import { minimaxCodeGuiJsonlParser } from '../packages/parsers/src/minimax-code-gui'
+import { chatGptGuiRolloutParser } from '../packages/parsers/src/chatgpt-gui'
 
 function readJson(rel: string): any {
   return JSON.parse(
@@ -136,7 +136,7 @@ test('Antigravity GUI 畸形样本：坏步骤被跳过，后续正常步骤照�
   assert.ok(issues.some((issue) => issue.message.includes('protobuf')))
 })
 
-test('MiniMax Code：目录名解码 session id，过滤合成用户消息并累计用量', () => {
+test('MiniMax Code GUI 接管会话日志：目录名解码 session id，过滤合成用户消息并累计用量', () => {
   const encoded = Buffer.from('mvs_verify_001', 'utf8').toString('base64url')
   const sourcePath =
     'C:\\Users\\demo\\.minimax\\v2\\sessions\\2026\\12\\01\\10-00-00-000-session_' +
@@ -188,12 +188,15 @@ test('MiniMax Code：目录名解码 session id，过滤合成用户消息并累
       }
     })
   ].join('\n')
-  assert.equal(minimaxCodeParser.sniff({ text, sourcePath }), 1)
-  const outcome = parseFile(minimaxCodeParser, {
-    text, sourcePath, agentId: 'minimax-code'
+  assert.equal(minimaxCodeGuiJsonlParser.id, 'minimax-code-gui-jsonl')
+  assert.equal(minimaxCodeGuiJsonlParser.agentId, 'minimax-code-gui')
+  assert.equal(minimaxCodeGuiJsonlParser.sniff({ text, sourcePath }), 1)
+  const outcome = parseFile(minimaxCodeGuiJsonlParser, {
+    text, sourcePath, agentId: 'minimax-code-gui'
   })
   assert.equal(outcome.ok, true)
   const session = outcome.session!
+  assert.equal(session.agentId, 'minimax-code-gui')
   assert.equal(session.sourceId, 'mvs_verify_001')
   assert.equal(session.title, '验证 MiniMax 解析')
   assert.equal(session.cwd, null)
@@ -208,25 +211,38 @@ test('MiniMax Code：目录名解码 session id，过滤合成用户消息并累
   assert.equal(session.events[0].text, '验证 MiniMax 解析')
 })
 
-test('ChatGPT 复用 Codex rollout 解析并覆盖 .jsonl.zst，与 Codex 未压缩源不重叠', () => {
+test('ChatGPT GUI 接管压缩 rollout：只认 .jsonl.zst，与 Codex 未压缩源不重叠', () => {
   const codex = readJson('packages/registry/agents/codex.json')
-  const chatgpt = readJson('packages/registry/agents/chatgpt.json')
+  const chatgpt = readJson('packages/registry/agents/chatgpt-gui.json')
   for (const glob of codex.discover[0].globs) assert.ok(glob.endsWith('.jsonl'))
-  for (const glob of chatgpt.discover[0].globs) assert.ok(glob.endsWith('.jsonl.zst'))
-  assert.equal(chatgpt.discover[0].parser, 'chatgpt')
+  const rolloutGlobs = chatgpt.discover[1].globs
+  for (const glob of rolloutGlobs) assert.ok(glob.endsWith('.jsonl.zst'))
+  assert.equal(chatgpt.discover[1].parser, 'chatgpt-gui-rollout')
   assert.ok(chatgpt.description.includes('不读取浏览器'))
+  // 两个来源按扩展名分流，glob 不重叠：同一段对话不会进两次归档
+  for (const glob of rolloutGlobs) {
+    for (const codexGlob of codex.discover[0].globs) {
+      assert.notEqual(glob, codexGlob)
+    }
+  }
 
   const text = [
     JSON.stringify({ timestamp: '2026-12-06T10:00:00.000Z', type: 'session_meta', payload: { id: 'cg-test', cwd: 'D:/work/demo' } }),
     JSON.stringify({ timestamp: '2026-12-06T10:00:01.000Z', type: 'event_msg', payload: { type: 'user_message', message: '验证 ChatGPT' } }),
     JSON.stringify({ timestamp: '2026-12-06T10:00:02.000Z', type: 'event_msg', payload: { type: 'agent_message', message: '收到' } })
   ].join('\n')
-  assert.equal(chatgptParser.sniff({ text, sourcePath: 'rollout-x.jsonl.zst' }), 1)
-  assert.equal(sniffParser(text, 'rollout-x.jsonl.zst')?.parser.id, 'chatgpt')
-  const outcome = parseFile(chatgptParser, {
-    text, sourcePath: 'D:/u/.codex/sessions/2026/12/06/rollout-x.jsonl.zst', agentId: 'chatgpt'
+  assert.equal(chatGptGuiRolloutParser.id, 'chatgpt-gui-rollout')
+  assert.equal(chatGptGuiRolloutParser.agentId, 'chatgpt-gui')
+  assert.equal(chatGptGuiRolloutParser.sniff({ text, sourcePath: 'rollout-x.jsonl.zst' }), 1)
+  // 未压缩的 .jsonl 归 Codex CLI 条目，本解析器不接
+  assert.equal(chatGptGuiRolloutParser.sniff({ text, sourcePath: 'rollout-x.jsonl' }), 0)
+  assert.equal(sniffParser(text, 'rollout-x.jsonl.zst')?.parser.id, 'chatgpt-gui-rollout')
+  assert.equal(sniffParser(text, 'rollout-x.jsonl')?.parser.id, 'codex')
+  const outcome = parseFile(chatGptGuiRolloutParser, {
+    text, sourcePath: 'D:/u/.codex/sessions/2026/12/06/rollout-x.jsonl.zst', agentId: 'chatgpt-gui'
   })
   assert.equal(outcome.ok, true)
+  assert.equal(outcome.session!.agentId, 'chatgpt-gui')
   assert.equal(outcome.session!.sourceId, 'cg-test')
   assert.equal(outcome.session!.title, '验证 ChatGPT')
   assert.equal(outcome.session!.cwd, 'D:/work/demo')
@@ -244,14 +260,14 @@ test('四个新解析器都遵守事件数上限并记录 event-cap', () => {
           content: '<USER_REQUEST>第 ' + i + ' 条</USER_REQUEST>'
         })
       ).join('\n'),
-    'minimax-code': () =>
+    'minimax-code-gui-jsonl': () =>
       Array.from({ length: 30 }, (_, i) =>
         JSON.stringify({
           message_id: 'm' + i, turn_id: 't',
           message: { role: 'user', content: [{ type: 'text', text: '第 ' + i + ' 条' }], timestamp: ts }
         })
       ).join('\n'),
-    chatgpt: () =>
+    'chatgpt-gui-rollout': () =>
       Array.from({ length: 30 }, (_, i) =>
         JSON.stringify({
           timestamp: '2026-12-06T11:00:00.000Z', type: 'event_msg',
@@ -266,7 +282,11 @@ test('四个新解析器都遵守事件数上限并记录 event-cap', () => {
       parser,
       {
         text: build(),
-        sourcePath: 'D:/agent/' + agentId + '/many.jsonl',
+        sourcePath:
+          'D:/agent/' +
+          agentId +
+          '/many' +
+          (agentId === 'chatgpt-gui-rollout' ? '.jsonl.zst' : '.jsonl'),
         agentId
       },
       { limits: { maxEvents: 5 } }

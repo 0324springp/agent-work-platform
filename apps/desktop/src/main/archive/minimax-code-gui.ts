@@ -1,6 +1,5 @@
 import Database from 'better-sqlite3'
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import type { ArchivedEvent, ArchivedSession } from '@awp/core'
 import {
   parseMiniMaxGuiSession,
@@ -13,6 +12,7 @@ import { createLogger } from '../logger'
 import { replaceArchiveEvents, upsertArchivedSession } from '../db/archive-repo'
 import { ensureWorkspaceByPath } from '../db/repositories'
 import type { ArchiveImportErrorReporter } from './opencode'
+import { resolveMiniMaxSessionOwner } from './ownership'
 
 const log = createLogger('archive-minimax-code-gui')
 
@@ -31,9 +31,11 @@ interface ModelRow {
  * MiniMax Code 桌面端的本地库（~/.minimax/v2/sqlite/runtime-state.sqlite）。
  * 只读打开；只读会话、消息、token 用量三张表，不碰凭据 / 偏好等其它表。
  *
- * 归属划分：同一会话只要 ~/.minimax/v2/sessions/<history_relative_dir>/messages.jsonl
- * 存在，就归既有 minimax-code 条目解析，这里跳过，避免同一会话在历史里出现两份。
- * 只负责 JSONL 目录里没有对应文件的会话（例如未来的 GUI-only 会话）。
+ * 归属划分（接管已下线的 minimax-code 条目后重算，判定依据见 ./ownership.ts）：
+ * 同一会话只要 ~/.minimax/v2/sessions/<history_relative_dir>/messages.jsonl 存在，
+ * 就由同一条目下的 JSONL 源（parser: minimax-code-gui-jsonl）归档 —— JSONL 里事件更全
+ * （工具结果、思考、用量与成本），这里跳过，避免同一会话在历史里出现两份。
+ * 只负责 JSONL 目录里没有对应文件的会话（例如只有桌面端库有记录的会话）。
  *
  * 失败边界与 ZCode 一致：整库失败 → 文件级；单条消息 / 单个会话失败 → 跳过该条。
  */
@@ -59,6 +61,9 @@ export async function importMiniMaxGuiDb(
   }
 
   try {
+    // 会话类型：conversation 是主对话，task 是同一产品的子任务会话。
+    // 接管后的 JSONL 源两类都收（与原 minimax-code 条目一致），SQLite 兜底也要一样，
+    // 否则只有桌面端库里留了记录的子任务会话会被漏掉。
     const sessions = db
       .prepare(
         `SELECT session_id, title, workspace_dir, created_at_ms, updated_at_ms,
@@ -66,7 +71,7 @@ export async function importMiniMaxGuiDb(
            FROM local_runtime_sessions
           WHERE COALESCE(archived, 0) = 0
             AND COALESCE(visibility, 'visible') != 'hidden'
-            AND COALESCE(session_kind, 'conversation') = 'conversation'
+            AND COALESCE(session_kind, 'conversation') IN ('conversation', 'task')
           ORDER BY created_at_ms ASC`
       )
       .all() as MiniMaxGuiSessionRow[]
@@ -92,18 +97,17 @@ export async function importMiniMaxGuiDb(
         LIMIT 1`
     )
 
-    // runtime-state.sqlite 位于 <v2>/sqlite/，会话 JSONL 位于 <v2>/sessions/
-    const sessionsRoot = join(dirname(dirname(dbPath)), 'sessions')
-
     let imported = 0
     let skippedOwned = 0
     for (const session of sessions) {
       try {
-        const relative = session.history_relative_dir?.trim()
-        if (
-          relative &&
-          existsSync(join(sessionsRoot, relative, 'messages.jsonl'))
-        ) {
+        // 归属判定：已有 messages.jsonl 的会话归 JSONL 源，这里跳过（不重复归档）
+        const owner = resolveMiniMaxSessionOwner(
+          dbPath,
+          session.history_relative_dir,
+          existsSync
+        )
+        if (owner === 'jsonl') {
           skippedOwned += 1
           continue
         }

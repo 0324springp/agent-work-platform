@@ -42,15 +42,13 @@ GET，拉取 `latest.yml`（一个只有版本号与校验值的小文本）。�
 |---|---|
 | Antigravity CLI | `%USERPROFILE%/.gemini/antigravity-cli/brain/**/.system_generated/logs/transcript_full.jsonl` |
 | Antigravity GUI | `%USERPROFILE%/.gemini/antigravity/conversations/*.db` |
-| ChatGPT GUI | `%USERPROFILE%/.codex/state_5.sqlite`<br>`%USERPROFILE%/.codex/thread_history_1.sqlite` |
-| ChatGPT | `%USERPROFILE%/.codex/sessions/**/*.jsonl.zst`<br>`%USERPROFILE%/.codex/archived_sessions/**/*.jsonl.zst` |
+| ChatGPT GUI | `%USERPROFILE%/.codex/state_5.sqlite`<br>`%USERPROFILE%/.codex/thread_history_1.sqlite`<br>`%USERPROFILE%/.codex/sessions/**/*.jsonl.zst`<br>`%USERPROFILE%/.codex/archived_sessions/**/*.jsonl.zst` |
 | Claude Code CLI | `%USERPROFILE%/.claude/projects/**/*.jsonl` |
 | Codex CLI | `%USERPROFILE%/.codex/sessions/**/*.jsonl`<br>`%USERPROFILE%/.codex/archived_sessions/**/*.jsonl` |
 | Copilot CLI | `%USERPROFILE%/.copilot/session-state/*/events.jsonl` |
 | deepseekHarness | `%USERPROFILE%/.dsh/sessions/**/session*.zstd`<br>`%USERPROFILE%/.dsh/sessions/**/*.jsonl` |
 | Gemini CLI | `%USERPROFILE%/.gemini/tmp/*/chats/*.jsonl`<br>`%USERPROFILE%/.gemini/history/*/chats/*.jsonl` |
-| MiniMax Code GUI | `%USERPROFILE%/.minimax/v2/sqlite/runtime-state.sqlite` |
-| MiniMax Code | `%USERPROFILE%/.minimax/v2/sessions/**/messages.jsonl` |
+| MiniMax Code GUI | `%USERPROFILE%/.minimax/v2/sqlite/runtime-state.sqlite`<br>`%USERPROFILE%/.minimax/v2/sessions/**/messages.jsonl` |
 | OpenCode | `%USERPROFILE%/.local/share/opencode/opencode.db` |
 | pi | `%USERPROFILE%/.pi/agent/sessions/**/*.jsonl` |
 | Qoder | `%USERPROFILE%/.qoder-cn/projects/**/*.jsonl` |

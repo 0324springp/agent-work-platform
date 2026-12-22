@@ -19,8 +19,16 @@
  *
  * 与 ZCode 一样，这里只放「行 → 统一事件」的纯逻辑，数据库访问留在主进程。
  * threads.tokens_used 只有总量、没有 input/output 拆分，因此不计入 token 字段，避免臆测分配。
+ *
+ * 来源二：Codex rollout 压缩日志（%USERPROFILE%/.codex/sessions 下的 .jsonl.zst 与
+ * archived_sessions 下的 .jsonl.zst），由 chatGptGuiRolloutParser 解析。
+ * 归属（接管已下线的 chatgpt 条目后重算）：
+ * - 未压缩的 .jsonl rollout 归 Codex CLI 条目（codex），本条目不碰，两边不重叠；
+ * - 压缩的 .jsonl.zst rollout 归本条目（ChatGPT GUI）；
+ * - SQLite 里的桌面端线程只在**本地没有 rollout 文件**时归档，否则同一对话会两份。
  */
 
+import { createCodexRolloutParser } from './codex'
 import {
   cleanText,
   countMessages,
@@ -28,7 +36,8 @@ import {
   resequence,
   type ParsedEvent,
   type ParsedRole,
-  type ParsedSession
+  type ParsedSession,
+  type SessionParser
 } from './types'
 
 export interface ChatGptGuiThreadRow {
@@ -319,3 +328,23 @@ export function parseChatGptGuiSession(
     events
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* 来源二：Codex rollout 压缩日志（.jsonl.zst / .jsonl.zstd） */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Codex rollout 的压缩日志解析（与 Codex CLI 共用同一落盘格式）。
+ *
+ * 原先由已下线的 chatgpt 条目读取；条目移除后由 ChatGPT GUI 条目接管，
+ * 归档里的 agentId 同样是 chatgpt-gui。
+ *
+ * 只接受压缩扩展名：未压缩的 .jsonl 仍归 Codex CLI 条目（codex），
+ * 两边不重叠，同一段对话不会进两次归档。
+ */
+export const chatGptGuiRolloutParser: SessionParser = createCodexRolloutParser({
+  id: 'chatgpt-gui-rollout',
+  agentId: 'chatgpt-gui',
+  fallbackLabel: 'ChatGPT GUI',
+  acceptPath: (sourcePath) => /\.(?:jsonl\.zst|jsonl\.zstd)$/i.test(sourcePath)
+})

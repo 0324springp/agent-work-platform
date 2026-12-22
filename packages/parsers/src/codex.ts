@@ -34,7 +34,7 @@ export interface CodexRolloutParserOptions {
   id: string
   agentId: string
   fallbackLabel: string
-  /** 默认只认未压缩的 .jsonl；ChatGPT 额外接受 .jsonl.zst（解压后文本仍走同一解析） */
+  /** 默认只认未压缩的 .jsonl；ChatGPT GUI 额外接受 .jsonl.zst（解压后文本仍走同一解析） */
   acceptPath?: (sourcePath: string) => boolean
 }
 
@@ -45,7 +45,7 @@ export interface CodexRolloutParserOptions {
  * - `response_item` 提供 function_call / function_call_output（message 与 event_msg 重复，跳过）
  *
  * Codex CLI / IDE / ChatGPT 桌面端 Codex 模式共用同一落盘格式；
- * 抽成工厂，供 codex 与 chatgpt 两个注册项复用。
+ * 抽成工厂，供 codex 与 chatgpt-gui 两个注册项复用。
  */
 export function createCodexRolloutParser(options: CodexRolloutParserOptions): SessionParser {
   const acceptPath =

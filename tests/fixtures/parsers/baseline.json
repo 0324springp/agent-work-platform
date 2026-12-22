@@ -111,7 +111,7 @@
         ]
       }
     },
-    "chatgpt/malformed.jsonl": {
+    "chatgpt-gui-rollout/malformed.jsonl": {
       "outcome": "session",
       "failureKind": null,
       "issueKinds": [
@@ -135,7 +135,7 @@
         "toolNames": []
       }
     },
-    "chatgpt/normal.jsonl": {
+    "chatgpt-gui-rollout/normal.jsonl": {
       "outcome": "session",
       "failureKind": null,
       "issueKinds": [],
@@ -438,7 +438,7 @@
         "toolNames": []
       }
     },
-    "minimax-code/malformed.jsonl": {
+    "minimax-code-gui-jsonl/malformed.jsonl": {
       "outcome": "session",
       "failureKind": null,
       "issueKinds": [
@@ -464,7 +464,7 @@
         "toolNames": []
       }
     },
-    "minimax-code/normal.jsonl": {
+    "minimax-code-gui-jsonl/normal.jsonl": {
       "outcome": "session",
       "failureKind": null,
       "issueKinds": [],

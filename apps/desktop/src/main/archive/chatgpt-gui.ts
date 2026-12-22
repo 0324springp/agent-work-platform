@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, type Dirent } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ArchivedEvent, ArchivedSession } from '@awp/core'
 import {
@@ -12,30 +12,52 @@ import { createLogger } from '../logger'
 import { replaceArchiveEvents, upsertArchivedSession } from '../db/archive-repo'
 import { ensureWorkspaceByPath } from '../db/repositories'
 import type { ArchiveImportErrorReporter } from './opencode'
+import { resolveChatGptThreadOwner, rolloutThreadIdFromFileName } from './ownership'
 
 const log = createLogger('archive-chatgpt-gui')
 
-/** 去掉 Windows 长路径前缀 \\?\ */
-function stripLongPathPrefix(value: string): string {
-  return value.replace(/^\\\\\?\\/, '')
-}
-
-/** 已有本地 rollout 文件的线程归 codex / chatgpt JSONL 条目所有 */
-function hasLocalRollout(thread: ChatGptGuiThreadRow): boolean {
-  const raw = thread.rollout_path?.trim()
-  if (!raw) return false
-  const path = stripLongPathPrefix(raw)
-  if (existsSync(path)) return true
-  if (existsSync(`${path}.zst`)) return true
-  return existsSync(path.replace(/\.jsonl$/i, '.jsonl.zst'))
+/**
+ * 收集 ~/.codex 下所有 rollout 文件名里的线程 id。
+ *
+ * 线程自己记的 rollout_path 可能是空的或过期的（本机实测：桌面端线程记的是
+ * .jsonl，实际落盘是同名的 .jsonl.zst），所以再扫一遍文件名里的线程 id，
+ * 判定「这个线程本地到底有没有 rollout 文件」时两边都算。
+ */
+function collectRolloutThreadIds(codexRoot: string): Set<string> {
+  const ids = new Set<string>()
+  const walk = (dir: string, depth: number): void => {
+    if (depth > 6) return
+    let entries: Dirent[]
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full, depth + 1)
+        continue
+      }
+      if (!/\.jsonl(?:\.zst|\.zstd)?$/i.test(entry.name)) continue
+      const id = rolloutThreadIdFromFileName(entry.name)
+      if (id) ids.add(id)
+    }
+  }
+  walk(join(codexRoot, 'sessions'), 0)
+  walk(join(codexRoot, 'archived_sessions'), 0)
+  return ids
 }
 
 /**
  * ChatGPT 桌面端（Microsoft Store 包 OpenAI.Codex）的本地库。
  * 主文件 ~/.codex/state_5.sqlite（threads），伴随只读打开 ~/.codex/thread_history_1.sqlite（thread_items）。
  *
- * 归属划分：只取 originator = 'Codex Desktop' 且本地没有 rollout 文件的线程；
- * 已有 rollout（.jsonl / .jsonl.zst）的线程归 codex / chatgpt 条目所有，这里跳过避免重复。
+ * 归属划分（接管已下线的 chatgpt 条目后重算，判定依据见 ./ownership.ts）：
+ * 只取 originator = 'Codex Desktop' 的线程；其中本地已有 rollout 文件的线程归 rollout
+ * 源所有 —— 未压缩的 .jsonl 归 Codex CLI 条目（codex），压缩的 .jsonl.zst 归本条目的
+ * chatgpt-gui-rollout 源 —— 这里跳过，避免同一段对话在历史里出现两份；
+ * 本地没有 rollout 文件的线程才由 SQLite 源归档。
  * 只读打开，失败边界与 ZCode 一致。
  */
 export async function importChatGptGuiDb(
@@ -79,6 +101,9 @@ export async function importChatGptGuiDb(
       log.debug('thread_history_1.sqlite 不存在，只读不到消息内容', { historyPath })
     }
 
+    // ~/.codex 下 rollout 文件名里的线程 id（判定线程本地有没有 rollout 文件）
+    const rolloutThreadIds = collectRolloutThreadIds(dirname(dbPath))
+
     const threads = db
       .prepare(
         `SELECT id, title, cwd, model, rollout_path, originator, created_at, updated_at, archived
@@ -98,8 +123,9 @@ export async function importChatGptGuiDb(
     let skippedOwned = 0
     for (const thread of threads) {
       try {
-        // 已归档线程由既有 chatgpt 条目的 archived_sessions 源覆盖
-        if (thread.archived === 1 || hasLocalRollout(thread)) {
+        // 归属判定：本地已有 rollout 文件的线程归 rollout 源，这里跳过（不重复归档）
+        const owner = resolveChatGptThreadOwner(thread, existsSync, rolloutThreadIds)
+        if (owner === 'rollout') {
           skippedOwned += 1
           continue
         }
