@@ -46,6 +46,7 @@ import {
 } from '@awp/core'
 import { detectAgents, getAgent, invalidateAgentCache } from './agents/detect'
 import { startInstallDiscovery } from './agents/install-paths'
+import { startMsixDiscovery } from './agents/msix'
 import {
   createSession,
   createWorkspace,
@@ -221,6 +222,7 @@ export function registerIpc(): void {
   handleVoid(IPC.agentsList, (): AgentRuntime[] => detectAgents())
   handleVoid(IPC.agentsRefresh, async (): Promise<AgentRuntime[]> => {
     await startInstallDiscovery()
+    await startMsixDiscovery()
     invalidateAgentCache()
     return detectAgents(true)
   })

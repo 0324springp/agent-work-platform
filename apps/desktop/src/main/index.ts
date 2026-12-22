@@ -14,6 +14,7 @@ import { isArchiveReadAllowed } from './privacy'
 import { bridge } from './bridge/client'
 import { startMaintenance } from './maintenance'
 import { getInstallIndex, startInstallDiscovery } from './agents/install-paths'
+import { startMsixDiscovery } from './agents/msix'
 import { invalidateAgentCache } from './agents/detect'
 import { stopAllFileActivity, startFileActivity } from './file-activity'
 import { notificationService } from './notifications'
@@ -114,6 +115,9 @@ if (!gotLock) {
     } else {
       void startInstallDiscovery().then(() => invalidateAgentCache())
     }
+    // Store 包形态（Microsoft Store / MSIX）后台预热真实 exe 路径；
+    // 不阻塞开窗，探测时命中缓存即可，解析结果变了再刷新探测缓存。
+    void startMsixDiscovery().then(() => invalidateAgentCache())
     registerIpc()
     applyNativeTheme()
     createWindow()

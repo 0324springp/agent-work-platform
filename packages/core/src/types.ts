@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { BridgeStatusEvent } from './bridge-protocol'
+import type { AgentMsixHints, MsixTarget } from './msix'
 
 /** Agent 的存在形态 */
 export type AgentKind = 'cli' | 'gui' | 'extension'
@@ -93,6 +94,8 @@ export interface AgentManifest {
   home: string[]
   installHints: AgentInstallHints
   window?: AgentWindowHints
+  /** Microsoft Store / MSIX 包形态：包名与包内 Application；真实 exe 由主进程解析 */
+  msix?: AgentMsixHints
   description?: string
 }
 
@@ -101,8 +104,10 @@ export interface AgentRuntime extends AgentManifest {
   resolvedPath: string | null
   resolvedVersion: string | null
   available: boolean
-  detectedVia: 'path' | 'appdata' | 'registry' | 'none'
+  detectedVia: 'path' | 'appdata' | 'registry' | 'msix' | 'none'
   note?: string
+  /** 包形态解析结果（真实 exe 与包激活用 AUMID）；非包形态为 null */
+  msixTarget?: MsixTarget | null
 }
 
 export interface WorkspaceRecord {
@@ -447,6 +452,13 @@ export const agentManifestSchema = z.object({
     .object({
       titlePatterns: z.array(z.string()).default([]),
       processNames: z.array(z.string()).default([])
+    })
+    .optional(),
+  msix: z
+    .object({
+      packageNames: z.array(z.string()).default([]),
+      appId: z.string().optional(),
+      packageFamilyNames: z.array(z.string()).default([])
     })
     .optional(),
   description: z.string().optional()

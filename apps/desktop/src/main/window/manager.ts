@@ -1,6 +1,14 @@
 import { BrowserWindow } from 'electron'
 import { existsSync } from 'node:fs'
-import { IPC, type AgentRuntime, type SessionRecord, type SessionsChangedEvent } from '@awp/core'
+import {
+  IPC,
+  isProcessStartedBefore,
+  planGuiLaunch,
+  type AgentRuntime,
+  type GuiLaunchPlan,
+  type SessionRecord,
+  type SessionsChangedEvent
+} from '@awp/core'
 import { bridge } from '../bridge/client'
 import { getSession, updateSession } from '../db/repositories'
 import { getAgent } from '../agents/detect'
@@ -51,7 +59,13 @@ class WindowSessionManager {
 
   async start(session: SessionRecord, agent: AgentRuntime): Promise<void> {
     if (this.running.has(session.id)) return
-    if (!agent.resolvedPath) {
+    // 包形态（Microsoft Store）条目：计划里给出真实 exe 与包激活兜底方式
+    const plan = planGuiLaunch({
+      resolvedPath: agent.resolvedPath,
+      spawnArgs: agent.spawn.args,
+      msix: agent.msixTarget
+    })
+    if (!plan) {
       throw new Error(`Agent「${agent.name}」没有可用的可执行文件路径`)
     }
     // 工作区目录不存在时，CreateProcessW 会失败且不给出可读原因
@@ -60,7 +74,8 @@ class WindowSessionManager {
     }
 
     // 先接管已经打开的窗口；单实例应用再次 launch 通常只是把旧窗口拉到前台
-    const existing = await bridge.windowFindByExe(agent.resolvedPath)
+    // 匹配用的是真实 exe 路径（matchExe），不是 Store 应用执行别名
+    const existing = await bridge.windowFindByExe(plan.matchExe)
     const existingWindow = existing?.found === true
       ? (existing.window as
           | { pid?: number; hwnd?: number; title?: string; minimized?: boolean }
@@ -88,7 +103,7 @@ class WindowSessionManager {
         agent: agent.id,
         pid,
         hwnd,
-        exe: agent.resolvedPath
+        exe: plan.matchExe
       })
       recordSessionActivity(
         session,
@@ -97,24 +112,17 @@ class WindowSessionManager {
         `${windowTitle ?? '未命名窗口'} · pid ${pid}`
       )
     } else {
-      const launched = await bridge.procLaunch({
-        exe: agent.resolvedPath,
-        args: agent.spawn.args,
-        cwd: session.cwd,
-        env: agent.spawn.env
-      })
-      if (!launched) {
-        throw new Error('agent-bridge 不可用，无法启动 GUI Agent')
-      }
+      const launched = await this.launch(plan, session, agent)
       pid = launched.pid
       owned = true
-      log.info('启动 GUI 会话', {
-        sessionId: session.id,
-        agent: agent.id,
-        pid,
-        exe: agent.resolvedPath
-      })
-      recordSessionActivity(session, 'window', 'GUI 应用已启动', `pid ${pid} · ${agent.resolvedPath}`)
+      recordSessionActivity(
+        session,
+        'window',
+        launched.via === 'package' ? '已发起包激活' : 'GUI 应用已启动',
+        launched.via === 'package'
+          ? `pid ${pid} · 包激活 ${plan.fallback?.args[0] ?? ''}（等待真实窗口）`
+          : `pid ${pid} · ${plan.primary.exe}`
+      )
     }
     startFileActivity(session)
     changeAutoRefresh.attach(session.id)
@@ -146,6 +154,60 @@ class WindowSessionManager {
     entry.timer = setInterval(() => void this.poll(entry), POLL_INTERVAL)
     this.broadcast({ sessionId: session.id, workspaceId: session.workspaceId })
     void this.poll(entry)
+  }
+
+  /**
+   * 启动 GUI 应用。
+   *
+   * 包形态（Microsoft Store / MSIX）首选包目录里的真实 exe：这样 pid 就是
+   * 真实进程，窗口句柄与标题都能直接拿到。真实 exe 起不来时回退包激活
+   * （shell:AppsFolder\<AUMID>）：启动器会秒退，随后按真实 exe 重绑定窗口。
+   */
+  private async launch(
+    plan: GuiLaunchPlan,
+    session: SessionRecord,
+    agent: AgentRuntime
+  ): Promise<{ pid: number; via: 'exe' | 'package' }> {
+    try {
+      const launched = await bridge.procLaunch({
+        exe: plan.primary.exe,
+        args: plan.primary.args,
+        cwd: session.cwd,
+        env: agent.spawn.env
+      })
+      if (!launched) {
+        throw new Error('agent-bridge 不可用，无法启动 GUI Agent')
+      }
+      log.info('启动 GUI 会话', {
+        sessionId: session.id,
+        agent: agent.id,
+        pid: launched.pid,
+        exe: plan.primary.exe,
+        via: 'exe'
+      })
+      return { pid: launched.pid, via: 'exe' }
+    } catch (error) {
+      if (!plan.fallback) throw error
+      log.warn('真实 exe 启动失败，改用包激活', {
+        sessionId: session.id,
+        agent: agent.id,
+        error: String(error)
+      })
+      const launched = await bridge.procLaunch({
+        exe: plan.fallback.exe,
+        args: plan.fallback.args,
+        cwd: session.cwd,
+        env: agent.spawn.env
+      })
+      if (!launched) throw error
+      log.info('已发起包激活', {
+        sessionId: session.id,
+        agent: agent.id,
+        pid: launched.pid,
+        activation: plan.fallback.args[0]
+      })
+      return { pid: launched.pid, via: 'package' }
+    }
   }
 
   /**
@@ -297,6 +359,8 @@ class WindowSessionManager {
   /**
    * 启动进程已退出但窗口还在时，改跟踪真实窗口进程。
    * 只认与 Agent 可执行文件同名的窗口，避免绑到无关应用。
+   * 匹配依据是 exe 路径（不是 processNames / titlePatterns）：包形态条目这里
+   * 拿到的是包目录里的真实 exe，bridge 按完整路径与文件名两级匹配。
    */
   private async rebindToWindow(entry: WindowSessionEntry): Promise<boolean> {
     const session = getSession(entry.sessionId)
@@ -312,6 +376,19 @@ class WindowSessionManager {
     if (window.pid === entry.pid) return false
     const state = await bridge.procState(window.pid)
     if (!state || state.alive === false) return false
+
+    // 窗口进程早于本次启动 → 这是用户自己开着的实例。我们只是接管它，
+    // 不拥有它：停止会话时不能把用户进程杀掉。
+    const createdAt = typeof state.createdAt === 'number' ? state.createdAt : null
+    if (isProcessStartedBefore(createdAt, entry.startedAt)) {
+      entry.owned = false
+      log.info('重绑定到用户已运行的实例，本会话不拥有该进程', {
+        sessionId: entry.sessionId,
+        pid: window.pid,
+        createdAt,
+        startedAt: entry.startedAt
+      })
+    }
 
     entry.pid = window.pid
     entry.hwnd = window.hwnd

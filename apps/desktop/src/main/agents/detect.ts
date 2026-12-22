@@ -1,10 +1,12 @@
-import { existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import type { AgentManifest, AgentRuntime } from '@awp/core'
 import { AGENT_MANIFESTS } from '@awp/registry'
 import { createLogger } from '../logger'
 import { resolveInstallPath } from './install-paths'
+import { isUsableExecutable } from './executable-file'
+import { resolveMsixTargetSync } from './msix'
 
 const log = createLogger('agents')
 
@@ -36,11 +38,7 @@ export function resolveExecutable(name: string): string | null {
   for (const dir of searchDirs()) {
     for (const candidate of candidates) {
       const full = join(dir, candidate)
-      try {
-        if (existsSync(full) && statSync(full).isFile()) return full
-      } catch {
-        /* 忽略无权限目录 */
-      }
+      if (isUsableExecutable(full)) return full
     }
   }
   return null
@@ -67,6 +65,55 @@ function readVersion(exePath: string, args: string[]): string | null {
 function detectOne(manifest: AgentManifest): AgentRuntime {
   const base: Omit<AgentRuntime, 'resolvedPath' | 'resolvedVersion' | 'available' | 'detectedVia'> = manifest
 
+  // 包形态（Microsoft Store / MSIX）：必须解析出包目录里的真实 exe。
+  // 应用执行别名不是可执行文件，拿它当 resolvedPath 只会得到「装了但拉不起来」。
+  if (manifest.msix) {
+    const target = resolveMsixTargetSync(manifest.msix, manifest.executables)
+    if (target) {
+      return {
+        ...base,
+        resolvedPath: target.exePath,
+        resolvedVersion: target.version || null,
+        available: true,
+        detectedVia: 'msix',
+        msixTarget: target,
+        note:
+          'Microsoft Store 包 ' +
+          target.packageName +
+          (target.version ? ' ' + target.version : '') +
+          '：真实可执行文件在受保护包目录（' +
+          (target.source === 'alias' ? '经应用执行别名反查' : 'Get-AppxPackage 解析') +
+          '），直接启动该 exe；应用执行别名只是转发壳'
+      }
+    }
+    // 解析不到真实 exe：只有数据目录也算装过，但要如实说明不能直接启动
+    for (const template of manifest.installHints.appDataDirs) {
+      const p = expandTemplate(template)
+      if (p && existsSync(p)) {
+        return {
+          ...base,
+          resolvedPath: null,
+          resolvedVersion: null,
+          available: true,
+          detectedVia: 'appdata',
+          msixTarget: null,
+          note:
+            'Microsoft Store 包 ' +
+            (manifest.msix.packageNames.join(' / ') || '未知包名') +
+            ' 未解析到真实可执行文件：只检测到数据目录，暂不能直接启动'
+        }
+      }
+    }
+    return {
+      ...base,
+      resolvedPath: null,
+      resolvedVersion: null,
+      available: false,
+      detectedVia: 'none',
+      msixTarget: null
+    }
+  }
+
   // CLI：按可执行文件名探测
   for (const name of manifest.executables) {
     const found = resolveExecutable(name)
@@ -84,7 +131,8 @@ function detectOne(manifest: AgentManifest): AgentRuntime {
   // 显式路径
   for (const template of manifest.installHints.appPaths) {
     const p = expandTemplate(template)
-    if (p && existsSync(p)) {
+    // 别名与 0 字节文件不是可执行文件，不能当 resolvedPath
+    if (p && isUsableExecutable(p)) {
       return {
         ...base,
         resolvedPath: p,

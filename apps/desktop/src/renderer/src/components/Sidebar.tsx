@@ -36,7 +36,13 @@ function AgentPickList({
           >
             <span className="truncate">{agent.name}</span>
             <span className="shrink-0 text-[10px] text-slate-500">
-              {usable ? (agent.control === 'window' ? 'GUI' : agent.kind) : reason}
+              {usable
+                ? agent.control === 'window'
+                  ? agent.msix
+                    ? 'GUI·包'
+                    : 'GUI'
+                  : agent.kind
+                : reason}
             </span>
           </button>
         )

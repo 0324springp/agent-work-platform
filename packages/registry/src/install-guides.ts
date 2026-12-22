@@ -340,7 +340,7 @@ export const INSTALL_GUIDES: Record<string, AgentInstallGuide> = {
     ],
     verified: false,
     notes:
-      '本次核对时该官方下载页无法打开，只给官方域名入口、未声称已验证。本机实测桌面端为 Microsoft Store 包 OpenAI.Codex（Appx 显示名 ChatGPT，应用目录 app/ChatGPT.exe，执行别名 chatgpt-desktop.exe）；普通 ChatGPT 网页聊天在云端，不读取浏览器 profile。本条目同时归档 ~/.codex 下的桌面端会话库与压缩的 Codex rollout（.jsonl.zst）。'
+      '本次核对时该官方下载页无法打开，只给官方域名入口、未声称已验证。本机实测桌面端为 Microsoft Store 包 OpenAI.Codex（Appx 显示名 ChatGPT，包家族名 OpenAI.Codex_2p2nqsd0c76g0，真实可执行文件在受保护包目录 app/ChatGPT.exe，运行进程名 ChatGPT，主窗口标题 ChatGPT）；%LOCALAPPDATA%/Microsoft/WindowsApps/chatgpt-desktop.exe 只是应用执行别名（0 字节 reparse point），不是可执行文件，应用按包形态解析真实 exe 启动。普通 ChatGPT 网页聊天在云端，不读取浏览器 profile。本条目同时归档 ~/.codex 下的桌面端会话库与压缩的 Codex rollout（.jsonl.zst）。'
   }
 }
 

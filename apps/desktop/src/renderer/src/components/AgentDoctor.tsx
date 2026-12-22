@@ -82,14 +82,32 @@ export function AgentDoctor({ onClose }: { onClose: () => void }) {
                     >
                       {agent.available ? '可用' : '未安装'}
                     </span>
+                    {agent.msix ? (
+                      <span
+                        className="ml-1 rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10.5px] text-slate-400"
+                        title="Microsoft Store / MSIX 包应用：真实可执行文件在受保护包目录，按包形态启动"
+                      >
+                        包应用
+                      </span>
+                    ) : null}
                   </td>
-                  <td className="max-w-[260px] px-2 py-2">
-                    <div className="truncate font-mono text-[10.5px] text-slate-500" title={agent.resolvedPath ?? ''}>
+                  <td className="max-w-[320px] px-2 py-2">
+                    <div
+                      className="truncate font-mono text-[10.5px] text-slate-500"
+                      title={agent.resolvedPath ?? ''}
+                    >
                       {agent.resolvedPath ?? '—'}
                     </div>
-                    <div className="truncate text-[10.5px] text-slate-600">
-                      {agent.resolvedVersion ?? agent.note ?? ''}
-                    </div>
+                    {agent.resolvedVersion ? (
+                      <div className="truncate text-[10.5px] text-slate-500">
+                        版本 {agent.resolvedVersion}
+                      </div>
+                    ) : null}
+                    {agent.note ? (
+                      <div className="mt-0.5 whitespace-normal break-words text-[10.5px] leading-snug text-slate-600">
+                        {agent.note}
+                      </div>
+                    ) : null}
                   </td>
                 </tr>
               ))}

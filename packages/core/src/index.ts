@@ -1,4 +1,5 @@
 export * from './types'
+export * from './msix'
 export * from './archive'
 export * from './ipc'
 export * from './api'

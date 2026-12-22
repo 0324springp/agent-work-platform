@@ -26,6 +26,8 @@ use crate::wide::{wide, wide_null};
 
 const STILL_ACTIVE: u32 = 259;
 const MAX_JOB_PIDS: usize = 1024;
+/// FILETIME（1601-01-01 起算）与 Unix 纪元的毫秒差
+const FILETIME_UNIX_EPOCH_MS: u64 = 11_644_473_600_000;
 
 /// 读缓冲区里的 u32；越界返回 None，不 panic。
 fn read_u32(buffer: &[u8], offset: usize) -> Option<u32> {
@@ -355,6 +357,8 @@ pub fn state_info(params: PidParams) -> Result<Value> {
     let mut mem_bytes = 0u64;
     let mut cpu_100ns = 0u64;
     let mut root_exit: Option<u32> = None;
+    // 根进程的创建时间（Unix 毫秒）：用来判断这个进程是不是我们启动之前就在跑的
+    let mut root_created: Option<u64> = None;
 
     unsafe {
         for pid in pids {
@@ -388,6 +392,11 @@ pub fn state_info(params: PidParams) -> Result<Value> {
                 let to_u64 =
                     |ft: FILETIME| ((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64;
                 cpu_100ns += to_u64(kernel) + to_u64(user);
+                if pid == params.pid {
+                    // FILETIME 是 1601-01-01 起的 100ns 计数，换算成 Unix 毫秒
+                    let ms = to_u64(created) / 10_000;
+                    root_created = Some(ms.saturating_sub(FILETIME_UNIX_EPOCH_MS));
+                }
             }
 
             let _ = CloseHandle(process);
@@ -397,6 +406,8 @@ pub fn state_info(params: PidParams) -> Result<Value> {
     Ok(json!({
         "alive": alive,
         "exitCode": if alive { Value::Null } else { root_exit.map(Value::from).unwrap_or(Value::Null) },
+        // 进程创建时间（Unix 毫秒）；拿不到时为 null，客户端按「未知」处理
+        "createdAt": root_created.map(Value::from).unwrap_or(Value::Null),
         "memBytes": mem_bytes,
         "cpuSeconds": cpu_100ns as f64 / 10_000_000.0,
         "processCount": if alive { job_process_ids(params.pid).len() } else { 0 }

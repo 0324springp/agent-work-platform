@@ -3,9 +3,8 @@
   "name": "ChatGPT GUI",
   "kind": "gui",
   "control": "window",
-  "description": "ChatGPT 桌面端（本机实测为 Microsoft Store 包 OpenAI.Codex，Appx 显示名 ChatGPT，应用目录 app/ChatGPT.exe，执行别名 chatgpt-desktop.exe）。GUI 会话，通过 agent-bridge 启动 / 接管窗口，支持缩略图与实验嵌入。会话库读 %USERPROFILE%/.codex/state_5.sqlite（threads）并伴随读取同目录 thread_history_1.sqlite（thread_items）；并接管 %USERPROFILE%/.codex/sessions/**/*.jsonl.zst 与 %USERPROFILE%/.codex/archived_sessions/**/*.jsonl.zst（压缩的 Codex rollout）。归属：未压缩的 .jsonl rollout 仍归 Codex CLI 条目，压缩的 .jsonl.zst 归本条目；SQLite 里的桌面端线程只在本地没有 rollout 文件时归档，同一段对话不会归档两次。普通 ChatGPT 网页/桌面聊天只在云端，不读取浏览器 profile 或网页/桌面聊天缓存作为会话源。窗口标题按安装包显示名与产品名（ChatGPT / Codex）推断，本机未实际打开窗口核对。",
+  "description": "ChatGPT 桌面端（本机实测为 Microsoft Store / MSIX 包 OpenAI.Codex，Appx 显示名 ChatGPT，包家族名 OpenAI.Codex_2p2nqsd0c76g0，版本 26.1215.8310.0；真实可执行文件在受保护包目录 app/ChatGPT.exe，运行进程名 ChatGPT，主窗口标题实测为 ChatGPT）。%LOCALAPPDATA%/Microsoft/WindowsApps/chatgpt-desktop.exe 只是应用执行别名（0 字节 reparse point），不是普通可执行文件：Node 的 stat 跟随 reparse 会 EACCES，直接启动在已有实例时只拿得到秒退的转发壳 pid，因此本条目按包形态解析真实 exe 启动，并以 shell:AppsFolder 包激活兜底。GUI 会话，通过 agent-bridge 启动 / 接管窗口，支持缩略图与实验嵌入。会话库读 %USERPROFILE%/.codex/state_5.sqlite（threads）并伴随读取同目录 thread_history_1.sqlite（thread_items）；并接管 %USERPROFILE%/.codex/sessions/**/*.jsonl.zst 与 %USERPROFILE%/.codex/archived_sessions/**/*.jsonl.zst（压缩的 Codex rollout）。归属：未压缩的 .jsonl rollout 仍归 Codex CLI 条目，压缩的 .jsonl.zst 归本条目；SQLite 里的桌面端线程只在本地没有 rollout 文件时归档，同一段对话不会归档两次。普通 ChatGPT 网页/桌面聊天只在云端，不读取浏览器 profile 或网页/桌面聊天缓存作为会话源。",
   "executables": [
-    "chatgpt-desktop.exe",
     "ChatGPT.exe"
   ],
   "versionArgs": [],
@@ -46,9 +45,18 @@
       "%USERPROFILE%/.codex",
       "%LOCALAPPDATA%/OpenAI/Codex"
     ],
-    "registryNames": [],
-    "appPaths": [
-      "%LOCALAPPDATA%/Microsoft/WindowsApps/chatgpt-desktop.exe"
+    "registryNames": [
+      "ChatGPT"
+    ],
+    "appPaths": []
+  },
+  "msix": {
+    "packageNames": [
+      "OpenAI.Codex"
+    ],
+    "appId": "App",
+    "packageFamilyNames": [
+      "OpenAI.Codex_2p2nqsd0c76g0"
     ]
   },
   "window": {
@@ -57,8 +65,7 @@
       "Codex"
     ],
     "processNames": [
-      "ChatGPT",
-      "chatgpt-desktop"
+      "ChatGPT"
     ]
   }
 }
