@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { DEFAULT_TERMINAL_PREFS, shouldAutoOpenWizard } from '@awp/core'
 import { useApp } from './store'
+import { GlobalNavBar } from './components/GlobalNavBar'
 import { Sidebar } from './components/Sidebar'
+import { ToolsSidebar } from './components/ToolsSidebar'
+import { ToolsOverview } from './components/ToolsOverview'
+import { ToolsTabBar } from './components/ToolsTabBar'
 import { TabBar } from './components/TabBar'
 import { TerminalPane } from './components/TerminalPane'
 import { WindowPane } from './components/WindowPane'
@@ -21,7 +25,7 @@ import { applyTheme, watchSystemTheme } from './theme'
 function EmptyState({ onStartGuide }: { onStartGuide: () => void }) {
   const { workspaces, agents, addWorkspace } = useApp()
   const usable = agents.filter(
-    (a) => a.available && (a.control === 'pty' || a.control === 'window')
+    (a) => a.available && a.control === 'pty'
   )
 
   return (
@@ -115,8 +119,12 @@ export default function App() {
     init,
     loaded,
     archivePrivacy,
+    shellTab,
     openIds,
     activeId,
+    openToolIds,
+    activeToolId,
+    toolView,
     sessions,
     bridgeStatus,
     error,
@@ -269,11 +277,10 @@ export default function App() {
     return off
   }, [])
 
-  // 通知点击：跳到对应会话并聚焦窗口
+  // 通知点击：根据会话类型切到「项目」或「GUI 工具」板块并打开对应 Tab
   useEffect(() => {
     const off = window.awp.onNotification((event) => {
       useApp.getState().openSession(event.sessionId)
-      useApp.getState().setView('workspace')
     })
     return off
   }, [])
@@ -287,46 +294,79 @@ export default function App() {
   const activeSession = sessions.find((s) => s.id === activeId) ?? null
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[var(--bg-app)]">
-      <Sidebar
-        width={layout.sidebar}
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--bg-app)]">
+      <GlobalNavBar
         onOpenDoctor={() => setDoctor(true)}
         onOpenSettings={() => setSettings(true)}
       />
-      <ResizeHandle onResize={resizeSidebar} label="调整左侧栏宽度" />
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        {/* 保持挂载、用 CSS 隐藏：切到历史/活动/审阅时不能卸载窗口面板，
-            否则已嵌入的窗口会被还原成独立顶层窗口浮在桌面上 */}
-        <div className={view === 'workspace' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <TabBar />
-          <div className="relative min-h-0 flex-1">
-            {openIds.map((id) => {
-              const session = sessions.find((s) => s.id === id)
-              if (!session) return null
-              const visible = id === activeId && view === 'workspace'
-              return session.mode === 'window' ? (
-                <WindowPane key={id} session={session} visible={visible} />
-              ) : (
-                <TerminalPane key={id} session={session} visible={visible} />
-              )
-            })}
-            {(!loaded || openIds.length === 0) && (
-              <EmptyState onStartGuide={() => setWizardOpen(true)} />
-            )}
-          </div>
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* 板块 1：项目（CLI 工作台）—— 使用 CSS hidden 保持挂载 */}
+        <div
+          className={
+            shellTab === 'projects'
+              ? 'flex min-h-0 min-w-0 flex-1 overflow-hidden'
+              : 'hidden'
+          }
+        >
+          <Sidebar width={layout.sidebar} />
+          <ResizeHandle onResize={resizeSidebar} label="调整左侧栏宽度" />
+
+          <main className="flex min-w-0 flex-1 flex-col">
+            <div className={view === 'workspace' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+              <TabBar />
+              <div className="relative min-h-0 flex-1">
+                {openIds.map((id) => {
+                  const session = sessions.find((s) => s.id === id)
+                  if (!session || session.mode === 'window') return null
+                  const visible = shellTab === 'projects' && id === activeId && view === 'workspace'
+                  return <TerminalPane key={id} session={session} visible={visible} />
+                })}
+                {(!loaded || openIds.length === 0) && (
+                  <EmptyState onStartGuide={() => setWizardOpen(true)} />
+                )}
+              </div>
+            </div>
+            {view === 'history' && <HistoryView />}
+            {view === 'activity' && <ActivityView />}
+            {view === 'review' && <ReviewView />}
+          </main>
+
+          {view === 'workspace' && activeSession && activeSession.mode !== 'window' && (
+            <>
+              <ResizeHandle onResize={resizeInspector} label="调整右侧栏宽度" />
+              <Inspector session={activeSession} width={layout.inspector} />
+            </>
+          )}
         </div>
-        {view === 'history' && <HistoryView />}
-        {view === 'activity' && <ActivityView />}
-        {view === 'review' && <ReviewView />}
-      </main>
 
-      {view === 'workspace' && activeSession && (
-        <>
-          <ResizeHandle onResize={resizeInspector} label="调整右侧栏宽度" />
-          <Inspector session={activeSession} width={layout.inspector} />
-        </>
-      )}
+        {/* 板块 2：GUI 工具（独立工具箱）—— 使用 CSS hidden 保持挂载，避免嵌入窗口脱落 */}
+        <div
+          className={
+            shellTab === 'tools'
+              ? 'flex min-h-0 min-w-0 flex-1 overflow-hidden'
+              : 'hidden'
+          }
+        >
+          <ToolsSidebar width={layout.sidebar} />
+          <ResizeHandle onResize={resizeSidebar} label="调整左侧栏宽度" />
+
+          <main className="flex min-w-0 flex-1 flex-col">
+            <ToolsTabBar />
+            <div className="relative min-h-0 flex-1">
+              {toolView === 'overview' && <ToolsOverview />}
+              {toolView === 'history' && <HistoryView />}
+              {openToolIds.map((id) => {
+                const session = sessions.find((s) => s.id === id)
+                if (!session || session.mode !== 'window') return null
+                const visible =
+                  shellTab === 'tools' && toolView === 'window' && id === activeToolId
+                return <WindowPane key={id} session={session} visible={visible} />
+              })}
+            </div>
+          </main>
+        </div>
+      </div>
 
       {doctor && <AgentDoctor onClose={() => setDoctor(false)} />}
       {wizardOpen && archivePrivacy && (

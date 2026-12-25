@@ -178,15 +178,15 @@ test('新增 GUI 条目的读取源（含伴随库）进入 archiveSourcePattern
   assert.ok(getInstallGuide('minimax-code-gui'), '缺少 minimax-code-gui 安装指引')
   assert.ok(getInstallGuide('chatgpt-gui'), '缺少 chatgpt-gui 安装指引')
 
-  // 已下线的两个条目不再出现在读取范围表里（表里只有 MiniMax Code GUI / ChatGPT GUI）
+  // GUI 条目已去掉「GUI」后缀，读取范围表里各保留一条（与注册表 name 严格一致）
   const rows = PRIVACY_MD.split(/\r?\n/).filter((line) => line.startsWith('| '))
   const agentNames = rows
     .map((line) => line.split('|')[1]?.trim() ?? '')
     .filter((name) => name && name !== 'Agent' && !name.startsWith('---'))
-  assert.ok(!agentNames.includes('MiniMax Code'), 'PRIVACY.md 仍有已下线的 MiniMax Code 条目')
-  assert.ok(!agentNames.includes('ChatGPT'), 'PRIVACY.md 仍有已下线的 ChatGPT 条目')
-  assert.ok(agentNames.includes('MiniMax Code GUI'), 'PRIVACY.md 缺少 MiniMax Code GUI')
-  assert.ok(agentNames.includes('ChatGPT GUI'), 'PRIVACY.md 缺少 ChatGPT GUI')
+  assert.equal(agentNames.filter((n) => n === 'MiniMax Code').length, 1, 'PRIVACY.md 中 MiniMax Code 应有且只有一条')
+  assert.equal(agentNames.filter((n) => n === 'ChatGPT').length, 1, 'PRIVACY.md 中 ChatGPT 应有且只有一条')
+  assert.ok(!agentNames.includes('MiniMax Code GUI'), 'PRIVACY.md 不应再保留 MiniMax Code GUI 后缀')
+  assert.ok(!agentNames.includes('ChatGPT GUI'), 'PRIVACY.md 不应再保留 ChatGPT GUI 后缀')
 })
 
 test('MiniMax Code GUI SQLite 行解析：过滤合成消息与内部行，解出思考 / 文本 / 工具调用与用量', () => {

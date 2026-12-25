@@ -15,7 +15,7 @@ export const workspaceRemoveSchema = z.object({ id: idSchema })
 
 export const sessionCreateSchema = z.object({
   agentId: z.string().min(1),
-  workspaceId: idSchema,
+  workspaceId: idSchema.nullable().optional(),
   title: z.string().optional()
 })
 

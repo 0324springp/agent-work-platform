@@ -7,11 +7,7 @@
   "executables": ["WorkBuddy.exe", "workbuddy.exe"],
   "versionArgs": [],
   "spawn": {
-    "args": [
-      "--disable-direct-composition",
-      "--disable-features=CalculateNativeWinOcclusion",
-      "--disable-backgrounding-occluded-windows"
-    ],
+    "args": [],
     "env": {}
   },
   "capabilities": ["window", "history-dir", "changeset"],
@@ -32,6 +28,6 @@
   },
   "window": {
     "titlePatterns": ["WorkBuddy"],
-    "processNames": ["WorkBuddy", "workbuddy"]
+    "processNames": ["WorkBuddy", "workbuddy", "WorkBuddy-app"]
   }
 }

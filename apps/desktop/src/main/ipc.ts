@@ -1,3 +1,5 @@
+import { homedir } from 'node:os'
+import { dirname } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import {
@@ -287,6 +289,26 @@ export function registerIpc(): void {
     if (agent.control === 'window' && !agent.resolvedPath) {
       throw new Error(`未能定位「${agent.name}」的可执行文件，无法启动 GUI 会话`)
     }
+    if (agent.control === 'window') {
+      const workspace = input.workspaceId ? getWorkspace(input.workspaceId) : null
+      const cwd = workspace?.path ?? (agent.resolvedPath ? dirname(agent.resolvedPath) : homedir())
+      const session = createSession({
+        agentId: agent.id,
+        workspaceId: null,
+        title: input.title?.trim() || agent.name,
+        mode: 'window',
+        cwd,
+        argv: [agent.resolvedPath ?? agent.id, ...agent.spawn.args]
+      })
+      broadcast(IPC.evtSessionsChanged, { sessionId: session.id })
+      recordSessionActivity(session, 'session', '创建 GUI 工具会话', `${agent.name} · 独立工具`)
+      log.info('创建 GUI 工具会话', { id: session.id, agent: agent.id, cwd })
+      return session
+    }
+
+    if (!input.workspaceId) {
+      throw new Error('CLI 会话必须关联一个工作区')
+    }
     const workspace = getWorkspace(input.workspaceId)
     if (!workspace) throw new Error('工作区不存在')
 
@@ -294,7 +316,7 @@ export function registerIpc(): void {
       agentId: agent.id,
       workspaceId: workspace.id,
       title: input.title?.trim() || agent.name,
-      mode: agent.control === 'window' ? 'window' : 'pty',
+      mode: 'pty',
       cwd: workspace.path,
       argv: [agent.resolvedPath ?? agent.id, ...agent.spawn.args]
     })
@@ -314,22 +336,21 @@ export function registerIpc(): void {
     const agent = getAgent(session.agentId)
     if (!agent) throw new Error('Agent 不可用')
 
-    // 红线 #3：同一工作区不允许两个写型会话并发
+    // 红线 #3：同一工作区不允许两个写型会话并发（独立 GUI 工具无工作区）
     assertNoConflictingWriter(session)
-
-    await ensureBaseline(session)
 
     if (session.mode === 'window') {
       await windowSessionManager.start(session, agent)
-      startFileActivity(session)
+      if (session.workspaceId) startFileActivity(session)
       return
     }
 
+    await ensureBaseline(session)
     ptyManager.start(session, agent, input.cols, input.rows, input.initialInput)
     startFileActivity(session)
     broadcast(IPC.evtSessionsChanged, {
       sessionId: session.id,
-      workspaceId: session.workspaceId
+      workspaceId: session.workspaceId ?? undefined
     })
   })
 

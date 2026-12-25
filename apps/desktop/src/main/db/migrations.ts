@@ -233,6 +233,54 @@ export const MIGRATIONS: string[] = [
     content   TEXT,
     PRIMARY KEY (session_id, path)
   );
+  `,
+
+  /* v11 —— GUI 工具与工作区解耦：
+     sessions.workspace_id 改为可空，历史上的 mode = 'window' 会话自动置为 NULL，
+     保留其标题、状态与时间等记录；CLI（pty）会话仍保留原 workspace_id 外键。 */
+  `
+  CREATE TABLE sessions_new (
+    id                 TEXT PRIMARY KEY,
+    agent_id           TEXT NOT NULL,
+    workspace_id       TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+    title              TEXT NOT NULL,
+    mode               TEXT NOT NULL,
+    status             TEXT NOT NULL,
+    cwd                TEXT NOT NULL,
+    argv               TEXT NOT NULL,
+    created_at         INTEGER NOT NULL,
+    started_at         INTEGER,
+    ended_at           INTEGER,
+    exit_code          INTEGER,
+    last_active_at     INTEGER NOT NULL,
+    settled_at         INTEGER,
+    pid                INTEGER,
+    hwnd               INTEGER,
+    window_title       TEXT,
+    waiting_since      INTEGER,
+    waiting_reason     TEXT,
+    archive_session_id TEXT
+  );
+
+  INSERT INTO sessions_new (
+    id, agent_id, workspace_id, title, mode, status, cwd, argv,
+    created_at, started_at, ended_at, exit_code, last_active_at,
+    settled_at, pid, hwnd, window_title, waiting_since, waiting_reason, archive_session_id
+  )
+  SELECT
+    id, agent_id,
+    CASE WHEN mode = 'window' THEN NULL ELSE workspace_id END,
+    title, mode, status, cwd, argv,
+    created_at, started_at, ended_at, exit_code, last_active_at,
+    settled_at, pid, hwnd, window_title, waiting_since, waiting_reason, archive_session_id
+  FROM sessions;
+
+  DROP TABLE sessions;
+  ALTER TABLE sessions_new RENAME TO sessions;
+
+  CREATE INDEX IF NOT EXISTS idx_sessions_workspace ON sessions(workspace_id);
+  CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status);
+  CREATE INDEX IF NOT EXISTS idx_sessions_archive_session ON sessions(archive_session_id);
   `
 ]
 
@@ -269,6 +317,16 @@ export function hasColumn(db: SqliteLike, table: string, column: string): boolea
   if (!tableExists(db, table)) return false
   const rows = db.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name: string }>
   return rows.some((row) => row.name === column)
+}
+
+export function isColumnNullable(db: SqliteLike, table: string, column: string): boolean {
+  if (!tableExists(db, table)) return false
+  const rows = db.prepare('PRAGMA table_info(' + table + ')').all() as Array<{
+    name: string
+    notnull: number
+  }>
+  const target = rows.find((row) => row.name === column)
+  return Boolean(target && target.notnull === 0)
 }
 
 /**
@@ -322,7 +380,8 @@ export const MIGRATION_GUARDS: Array<((db: SqliteLike) => boolean) | null> = [
     hasColumn(db, 'sessions', 'waiting_reason') &&
     hasColumn(db, 'sessions', 'archive_session_id') &&
     tableExists(db, 'live_events'),
-  (db) => tableExists(db, 'change_snapshot_files')
+  (db) => tableExists(db, 'change_snapshot_files'),
+  (db) => isColumnNullable(db, 'sessions', 'workspace_id')
 ]
 
 /**
@@ -339,5 +398,6 @@ export const MIGRATION_COLUMNS: string[][] = [
   ['change_sets.title'],
   [],
   ['sessions.waiting_since', 'sessions.waiting_reason', 'sessions.archive_session_id'],
+  [],
   []
 ]

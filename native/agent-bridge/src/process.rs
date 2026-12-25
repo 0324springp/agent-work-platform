@@ -153,7 +153,8 @@ fn build_command_line(exe: &str, args: &[String]) -> Vec<u16> {
 fn is_dev_only_var(key: &str) -> bool {
     matches!(
         key.to_ascii_uppercase().as_str(),
-        "ELECTRON_RENDERER_URL"
+        "NODE_ENV"
+            | "ELECTRON_RENDERER_URL"
             | "VITE_DEV_SERVER_URL"
             | "NODE_ENV_ELECTRON_VITE"
             | "ELECTRON_EXEC_PATH"

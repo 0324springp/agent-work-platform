@@ -17,7 +17,7 @@ interface WorkspaceRow {
 interface SessionRow {
   id: string
   agent_id: string
-  workspace_id: string
+  workspace_id: string | null
   title: string
   mode: string
   status: string
@@ -172,7 +172,7 @@ export function getSession(id: string): SessionRecord | null {
 
 export function createSession(input: {
   agentId: string
-  workspaceId: string
+  workspaceId: string | null
   title: string
   mode: SessionRecord['mode']
   cwd: string

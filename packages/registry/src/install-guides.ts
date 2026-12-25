@@ -286,6 +286,25 @@ export const INSTALL_GUIDES: Record<string, AgentInstallGuide> = {
       '官方文档写明 Windows 默认安装到 %LOCALAPPDATA%\\agy\\bin\\agy.exe，安装后在新终端运行 agy --version 验证。'
   },
 
+  'kimi-code-cli': {
+    agentId: 'kimi-code-cli',
+    officialUrl: 'https://github.com/MoonshotAI/kimi-code/tree/main/apps/kimi-code#readme',
+    officialUrlLabel: 'Kimi Code CLI 官方仓库（MoonshotAI/kimi-code）',
+    method: 'npm',
+    npmPackage: '@moonshot-ai/kimi-code',
+    commands: [
+      {
+        label: 'npm 全局安装',
+        command: 'npm install -g @moonshot-ai/kimi-code'
+      }
+    ],
+    verified: true,
+    verifiedAt: '2026-12-25',
+    evidence:
+      'https://github.com/MoonshotAI/kimi-code/tree/main/apps/kimi-code#readme（取自本机 @moonshot-ai/kimi-code@2.10.2 的 package.json homepage 与 bin.kimi -> dist/main.mjs）',
+    notes: '安装后在新终端运行 kimi --version 验证；默认配置与会话目录在 %USERPROFILE%\\.kimi-code。'
+  },
+
   'antigravity-gui': {
     agentId: 'antigravity-gui',
     officialUrl: 'https://antigravity.google/download/',

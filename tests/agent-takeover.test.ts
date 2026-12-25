@@ -84,8 +84,11 @@ test('两个 CLI 条目在注册表、安装指引、隐私读取范围表里彻
     '安装指引必须与注册表条目一一对应'
   )
   const names = privacyAgentNames()
-  assert.ok(!names.includes('MiniMax Code'), 'PRIVACY.md 仍有已下线的 MiniMax Code')
-  assert.ok(!names.includes('ChatGPT'), 'PRIVACY.md 仍有已下线的 ChatGPT')
+  // GUI 条目已去掉「GUI」后缀，确保没有重复条目（只出现一次）
+  assert.equal(names.filter((n) => n === 'MiniMax Code').length, 1, 'PRIVACY.md 中 MiniMax Code 应有且只有一条')
+  assert.equal(names.filter((n) => n === 'ChatGPT').length, 1, 'PRIVACY.md 中 ChatGPT 应有且只有一条')
+  assert.ok(!names.includes('MiniMax Code GUI'), 'PRIVACY.md 不应再保留 MiniMax Code GUI 后缀')
+  assert.ok(!names.includes('ChatGPT GUI'), 'PRIVACY.md 不应再保留 ChatGPT GUI 后缀')
 })
 
 test('GUI 条目接管原 CLI 条目的来源：discover、解析器与读取范围表三处对齐', () => {

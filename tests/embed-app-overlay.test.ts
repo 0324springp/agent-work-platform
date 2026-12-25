@@ -89,6 +89,8 @@ function preview(t: TestContext, options: PreviewOptions = {}) {
   t.mock.method(bridge, 'embedSetVisible', async (targetHwnd: number, visible: boolean) => {
     calls.visible.push({ targetHwnd, visible })
   })
+  t.mock.method(bridge, 'overlaySetBounds', async () => true)
+  t.mock.method(bridge, 'embedSetBounds', async () => true)
   t.mock.method(bridge, 'overlayDetach', async () => true)
   t.mock.method(bridge, 'detachWindow', async () => true)
   t.mock.method(bridge, 'thumbUnbind', async () => {})
@@ -247,4 +249,65 @@ test('dispose 之后应用内浮层状态复位，新绑定不会被误降级', 
   await embedManager.embed(session, rect)
   assert.deepEqual(calls.demote, [], '新实例不应继承旧的降级状态')
   assert.deepEqual(calls.raise, [{ targetHwnd: 123, topmost: true }])
+})
+
+test('应用内浮层打开期间：update 只缓存新矩形，不触发 SetBounds / 重新显示；关闭后补同步', async (t) => {
+  const { calls } = preview(t, { kind: 'overlay' })
+  const boundsCalls: Array<{ x: number; y: number; width: number; height: number }> = []
+  t.mock.method(bridge, 'overlaySetBounds', async (p: { x: number; y: number; width: number; height: number }) => {
+    boundsCalls.push({ x: p.x, y: p.y, width: p.width, height: p.height })
+    return true
+  })
+
+  await embedManager.embed(session, rect)
+  await embedManager.setAppOverlay(true)
+  boundsCalls.length = 0
+  calls.visible.length = 0
+  calls.raise.length = 0
+
+  const nextRect = { ...rect, x: 40, y: 50, width: 500, height: 360 }
+  assert.equal(await embedManager.update(session, nextRect), true)
+  assert.equal(boundsCalls.length, 0, '设置页打开期间不得调用 overlaySetBounds')
+  assert.equal(calls.visible.length, 0, '设置页打开期间不得改变可见性')
+  assert.equal(calls.raise.length, 0, '设置页打开期间不得重新置顶')
+
+  await embedManager.setAppOverlay(false)
+  assert.equal(boundsCalls.length, 1, '关闭设置页后必须补同步最新矩形')
+  assert.deepEqual(boundsCalls[0], { x: 40, y: 50, width: 500, height: 360 })
+})
+
+test('切到其他应用时：blur 延时复查与 healthCheck 均严格按前台窗口取消 TOPMOST', async (t) => {
+  const { win, calls } = preview(t, { kind: 'overlay' })
+  let fg: number | null = 123
+  t.mock.method(bridge, 'windowExists', async () => true)
+  t.mock.method(bridge, 'foregroundWindow', async () => fg)
+
+  await embedManager.embed(session, rect)
+  calls.raise.length = 0
+
+  // 模拟 blur 瞬间 Windows 尚未完成前台切换（fg 仍旧是目标窗口）
+  win.emit('blur')
+  await flush()
+  assert.equal(calls.raise.length, 0, 'fg 仍是目标窗口时不立刻取消置顶')
+
+  // 120ms 内 Windows 把前台切到了其他外部应用（hwnd=9999）
+  fg = 9999
+  t.mock.timers.tick(150)
+  await flush()
+  await flush()
+  assert.deepEqual(
+    calls.raise.slice(-1),
+    [{ targetHwnd: 123, topmost: false }],
+    '延时复查发现前台已切换至其他应用，必须取消 TOPMOST'
+  )
+
+  // healthCheck 时即使 win.isFocused() 仍滞后为 true，只要前台是其他应用也必须保持非置顶
+  calls.raise.length = 0
+  t.mock.timers.tick(1050)
+  for (let i = 0; i < 6; i += 1) await flush()
+  assert.deepEqual(
+    calls.raise.slice(-1),
+    [{ targetHwnd: 123, topmost: false }],
+    '前台是其他应用时 healthCheck 不得重新置顶'
+  )
 })

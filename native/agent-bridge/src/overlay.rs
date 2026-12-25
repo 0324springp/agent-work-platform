@@ -11,9 +11,9 @@ use windows::Win32::Graphics::Gdi::{
     RDW_UPDATENOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetParent, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST,
+    GetClassNameW, GetForegroundWindow, GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, GW_OWNER, IsWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOP,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SW_HIDE, SW_SHOWNOACTIVATE,
 };
@@ -169,6 +169,10 @@ pub fn info(params: InfoParams) -> Result<Value> {
     let title_len = unsafe { GetWindowTextW(target, &mut title) } as usize;
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(target, Some(&mut pid)) };
+    let parent_hwnd = unsafe { GetParent(target) }
+        .ok()
+        .filter(|h| !h.0.is_null())
+        .or_else(|| unsafe { GetWindow(target, GW_OWNER) }.ok().filter(|h| !h.0.is_null()));
     Ok(json!({
         "exists": true,
         "pid": pid,
@@ -176,7 +180,7 @@ pub fn info(params: InfoParams) -> Result<Value> {
         "exstyle": unsafe { GetWindowLongPtrW(target, GWL_EXSTYLE) } as i64,
         "class": String::from_utf16_lossy(&class[..class_len]),
         "title": String::from_utf16_lossy(&title[..title_len]),
-        "parent": unsafe { GetParent(target) }.map(|hwnd| hwnd.0 as i64).unwrap_or(0),
+        "parent": parent_hwnd.map(|hwnd| hwnd.0 as i64).unwrap_or(0),
         "rect": {
             "left": rect.left,
             "top": rect.top,
@@ -372,7 +376,9 @@ pub fn set_visible(params: VisibleParams) -> Result<Value> {
 }
 
 /// Chromium / DirectComposition 窗口可能被 owner 的渲染表面盖住。
-/// 在 owner 获得焦点时把浮层置顶，失去焦点时恢复普通层级。
+/// 这里始终留在普通 Z-order 层（禁止使用全局 HWND_TOPMOST）：
+/// owned 窗口由 Windows 原生保证画在 owner 之上，使用 HWND_NOTOPMOST + HWND_TOP
+/// 既能盖住工作台预览区，又不会压盖其他普通桌面应用。
 ///
 /// 浮层处于降级状态时，这里顺带把它恢复成 owned 窗口：
 /// 降级期间它是普通顶层窗口，不挂回主窗口就盖不住预览区。
@@ -386,24 +392,34 @@ pub fn raise(params: RaiseParams) -> Result<Value> {
     if degraded {
         state.degraded = false;
     }
+    let target = wnd(params.target_hwnd);
     unsafe {
         if degraded {
-            SetWindowLongPtrW(wnd(params.target_hwnd), GWLP_HWNDPARENT, embed_owner);
+            SetWindowLongPtrW(target, GWLP_HWNDPARENT, embed_owner);
         }
+        // 始终确保退出全局 TOPMOST 层，避免切到其他普通应用时被本应用压盖
         SetWindowPos(
-            wnd(params.target_hwnd),
-            Some(if params.topmost {
-                HWND_TOPMOST
-            } else {
-                HWND_NOTOPMOST
-            }),
+            target,
+            Some(HWND_NOTOPMOST),
             0,
             0,
             0,
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         )
-        .context("SetWindowPos failed")?;
+        .context("SetWindowPos HWND_NOTOPMOST failed")?;
+        if params.topmost {
+            SetWindowPos(
+                target,
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+            .context("SetWindowPos HWND_TOP failed")?;
+        }
     }
     Ok(json!({ "ok": true }))
 }

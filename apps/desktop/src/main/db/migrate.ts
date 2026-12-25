@@ -57,6 +57,20 @@ export function applyMigrations(db: SqliteLike, current: number): MigrationOutco
 
     rollbackPartialMigration(db, v)
 
+    const rebuildsSessions = v === 10
+    let restoreForeignKeys = false
+    if (rebuildsSessions) {
+      try {
+        const fkRow = db.prepare('PRAGMA foreign_keys').get() as { foreign_keys?: number } | undefined
+        if (fkRow?.foreign_keys === 1) {
+          db.exec('PRAGMA foreign_keys = OFF')
+          restoreForeignKeys = true
+        }
+      } catch {
+        /* 忽略不支持的 PRAGMA 查询 */
+      }
+    }
+
     try {
       db.exec('BEGIN')
       db.exec(sql)
@@ -84,6 +98,14 @@ export function applyMigrations(db: SqliteLike, current: number): MigrationOutco
         continue
       }
       throw error
+    } finally {
+      if (restoreForeignKeys) {
+        try {
+          db.exec('PRAGMA foreign_keys = ON')
+        } catch {
+          /* 忽略 */
+        }
+      }
     }
   }
 

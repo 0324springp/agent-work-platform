@@ -317,7 +317,7 @@ class PtyManager {
       this.broadcast(IPC.evtPtyExit, { sessionId: session.id, exitCode })
       this.broadcastSessionsChanged({
         sessionId: session.id,
-        workspaceId: session.workspaceId
+        workspaceId: session.workspaceId ?? undefined
       })
       stopFileActivity(session.id)
       recordSessionActivity(

@@ -14,13 +14,8 @@ function AgentPickList({
   return (
     <div className="mt-1 space-y-0.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-inset)] p-1 shadow-xl">
       {agents.map((agent) => {
-        const usable =
-          agent.available && (agent.control === 'pty' || agent.control === 'window')
-        const reason = !agent.available
-          ? '未安装'
-          : agent.control === 'window' && !agent.resolvedPath
-            ? '缺少程序路径'
-            : '即将支持'
+        const usable = agent.available && agent.control === 'pty'
+        const reason = !agent.available ? '未安装' : '即将支持'
         return (
           <button
             key={agent.id}
@@ -36,36 +31,25 @@ function AgentPickList({
           >
             <span className="truncate">{agent.name}</span>
             <span className="shrink-0 text-[10px] text-slate-500">
-              {usable
-                ? agent.control === 'window'
-                  ? agent.msix
-                    ? 'GUI·包'
-                    : 'GUI'
-                  : agent.kind
-                : reason}
+              {usable ? agent.kind : reason}
             </span>
           </button>
         )
       })}
-      {agents.length === 0 && <div className="px-2 py-2 text-[12px] text-slate-500">无可用 Agent</div>}
+      {agents.length === 0 && <div className="px-2 py-2 text-[12px] text-slate-500">无可用 CLI Agent</div>}
     </div>
   )
 }
 
 export function Sidebar({
-  width,
-  onOpenDoctor,
-  onOpenSettings
+  width
 }: {
   width: number
-  onOpenDoctor: () => void
-  onOpenSettings: () => void
 }) {
   const {
     workspaces,
     sessions,
     agents,
-    bridgeStatus,
     activeId,
     createSession,
     addWorkspace,
@@ -76,22 +60,23 @@ export function Sidebar({
     setView
   } = useApp()
   const [pickerFor, setPickerFor] = useState<string | null>(null)
+  const [expandedWorkspaceId, setExpandedWorkspaceId] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const waitingCount = sessions.filter((session) => session.status === 'waiting').length
+  const cliAgents = agents.filter((a) => a.control === 'pty')
+  const cliSessions = sessions.filter((s) => s.mode !== 'window')
+  const waitingCount = cliSessions.filter((session) => session.status === 'waiting').length
 
   return (
     <aside
       style={{ width }}
       className="flex shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)]"
     >
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-default)] px-3">
-        <div className="grid size-5 place-items-center rounded bg-gradient-to-br from-[var(--accent)] to-[var(--accent-violet)] text-[10px] font-bold text-white">
-          A
-        </div>
-        <div className="text-[13px] font-medium text-slate-200">AgentWorkPlatform</div>
+      <div className="flex items-center justify-between px-3 pb-1 pt-2.5 text-[10.5px] uppercase tracking-wider text-slate-500">
+        <span>代码工作区 · 仅 CLI</span>
+        <span>{workspaces.length} 个项目</span>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2 py-2">
+      <div className="flex-1 overflow-y-auto px-2 py-1">
         {workspaces.length === 0 && (
           <div className="px-2 py-6 text-center text-[12px] leading-relaxed text-slate-500">
             还没有工作区
@@ -101,7 +86,7 @@ export function Sidebar({
         )}
 
         {workspaces.map((workspace) => {
-          const list = sessions.filter((s) => s.workspaceId === workspace.id)
+          const list = cliSessions.filter((s) => s.workspaceId === workspace.id)
           const isCollapsed = collapsed[workspace.id] === true
           return (
             <div key={workspace.id} className="mb-1">
@@ -117,7 +102,10 @@ export function Sidebar({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void revealWorkspace(workspace.id)}
+                  onClick={() => {
+                    setPickerFor(null)
+                    setExpandedWorkspaceId((prev) => (prev === workspace.id ? null : workspace.id))
+                  }}
                   className="flex min-w-0 flex-1 flex-col items-start"
                   title={workspace.path}
                 >
@@ -130,7 +118,10 @@ export function Sidebar({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPickerFor(pickerFor === workspace.id ? null : workspace.id)}
+                  onClick={() => {
+                    setExpandedWorkspaceId(null)
+                    setPickerFor(pickerFor === workspace.id ? null : workspace.id)
+                  }}
                   className="shrink-0 rounded px-1 text-[13px] text-slate-500 opacity-0 hover:bg-[var(--border-strong)] hover:text-slate-200 group-hover:opacity-100"
                   title="新建会话"
                 >
@@ -150,10 +141,49 @@ export function Sidebar({
                 </button>
               </div>
 
+              {expandedWorkspaceId === workspace.id && (
+                <div className="mx-2 mb-1 space-y-0.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-inset)] p-1 shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandedWorkspaceId(null)
+                      setPickerFor(workspace.id)
+                    }}
+                    className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11.5px] text-slate-200 transition-colors hover:bg-[var(--bg-hover)]"
+                  >
+                    <span>新建 CLI 会话</span>
+                    <span className="text-[10px] text-slate-500">选择 Agent</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandedWorkspaceId(null)
+                      void revealWorkspace(workspace.id)
+                    }}
+                    className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11.5px] text-slate-200 transition-colors hover:bg-[var(--bg-hover)]"
+                  >
+                    <span>打开项目文件夹</span>
+                    <span className="text-[10px] text-slate-500">资源管理器</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandedWorkspaceId(null)
+                      if (window.confirm(`移除工作区「${workspace.name}」及其会话记录？`)) {
+                        void removeWorkspace(workspace.id)
+                      }
+                    }}
+                    className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11.5px] text-rose-300 transition-colors hover:bg-[var(--bg-danger)]"
+                  >
+                    <span>移除工作区</span>
+                  </button>
+                </div>
+              )}
+
               {pickerFor === workspace.id && (
                 <div className="px-2 pb-1">
                   <AgentPickList
-                    agents={agents}
+                    agents={cliAgents}
                     onPick={(agentId) => {
                       setPickerFor(null)
                       void createSession(agentId, workspace.id)
@@ -238,7 +268,7 @@ export function Sidebar({
         >
           <span>活动面板</span>
           <span className="text-[10px] text-slate-600">
-            {sessions.filter((session) => session.status === 'running').length} 运行
+            {cliSessions.filter((session) => session.status === 'running').length} 运行
             {waitingCount > 0 && (
               <span className="ml-1 text-amber-300">· {waitingCount} 等待</span>
             )}
@@ -256,34 +286,6 @@ export function Sidebar({
         >
           <span>历史归档</span>
           <span className="text-[10px] text-slate-600">搜索</span>
-        </button>
-        <button
-          type="button"
-          onClick={onOpenDoctor}
-          className="w-full rounded-md px-3 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-[var(--bg-hover)] hover:text-slate-200"
-        >
-          Agent 体检
-          <span className="ml-1 text-[10px] text-slate-600">
-            {agents.filter((a) => a.available).length}/{agents.length}
-          </span>
-          {bridgeStatus && (
-            <span
-              role="status"
-              title={bridgeStatus.message}
-              className={cn('ml-2 text-[10px]',
-                bridgeStatus.status === 'connected' ? 'text-emerald-400' : 'text-amber-300')}
-            >
-              {bridgeStatus.status === 'unavailable' ? '桥接不可用' : bridgeStatus.message}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="w-full rounded-md px-3 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-[var(--bg-hover)] hover:text-slate-200"
-        >
-          设置
-          <span className="ml-1 text-[10px] text-slate-600">外观 / 启动</span>
         </button>
       </div>
     </aside>

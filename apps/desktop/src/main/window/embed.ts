@@ -10,7 +10,9 @@ import { createLogger } from '../logger'
 import { thumbnailManager } from './thumbnail'
 
 const log = createLogger('embed')
-const HEALTH_INTERVAL = 2000
+const HEALTH_INTERVAL = 1000
+/** blur 后延迟复查前台窗口，等待 Windows 完成焦点切换 */
+const BLUR_RECHECK_DELAY = 120
 /** 子窗口嵌入后复查 DComp 的延迟：给 Chromium 合成器留出初始化时间 */
 const DCOMP_RECHECK_DELAY = 900
 /** WS_EX_NOREDIRECTIONBITMAP：DirectComposition 窗口，SetParent 子窗口会黑屏 */
@@ -34,6 +36,8 @@ interface EmbedBinding {
   hiddenByOverlay: boolean
   /** 当前处于降级态（owner 被我们主动清零，浮层压在主窗口之下） */
   degraded: boolean
+  /** 浮层打开或最小化期间是否收到了新的目标矩形，恢复时需补同步一次 */
+  boundsDirty?: boolean
 }
 
 interface Rect {
@@ -58,6 +62,7 @@ class EmbedManager {
   /** 应用内浮层（设置面板等）是否打开：打开时被接管的窗口必须让位 */
   private appOverlayOpen = false
   private healthTimer: ReturnType<typeof setInterval> | null = null
+  private blurTimer: ReturnType<typeof setTimeout> | null = null
   private generation = 0
   private interrupted = new Map<string, EmbedBinding>()
   private cleanup: Promise<void> = Promise.resolve()
@@ -71,6 +76,10 @@ class EmbedManager {
     if (status === 'connecting') return
     this.generation++
     this.stopHealthCheck()
+    if (this.blurTimer) {
+      clearTimeout(this.blurTimer)
+      this.blurTimer = null
+    }
     for (const [id, binding] of this.bindings) this.interrupted.set(id, binding)
     for (const [id, binding] of this.attaching) this.interrupted.set(id, binding)
     const sessions = new Set([...this.bindings.keys(), ...this.pending.keys(), ...this.attaching.keys()])
@@ -244,7 +253,9 @@ class EmbedManager {
         : await bridge.embedWindow(params)
       if (!original || generation !== this.generation) return null
       binding.original = original
-      if (kind === 'overlay') await this.raiseBinding(binding, true)
+      if (kind === 'overlay') {
+        await this.raiseBinding(binding, this.window?.isFocused() === true)
+      }
       return generation === this.generation ? binding : null
     } finally {
       if (this.attaching.get(sessionId) === binding) this.attaching.delete(sessionId)
@@ -319,6 +330,12 @@ class EmbedManager {
     if (!binding || binding.targetHwnd !== session.hwnd) return false
     binding.rect = this.toPhysical(input, await this.getClientSize(input))
     if (this.bindings.get(session.id) !== binding) return false
+    // 应用内浮层（设置页 / 体检 / 向导等）打开或主窗口最小化期间，
+    // 只记录最新矩形，不调用 SetWindowPos 或重新显示/激活被接管窗口，防止把用户拉回嵌入窗口。
+    if (this.appOverlayOpen || this.minimized) {
+      binding.boundsDirty = true
+      return true
+    }
     const ok = await this.applyBounds(binding)
     if (ok && !binding.active && this.bindings.get(session.id) === binding) {
       await this.setVisible(session.id, true)
@@ -350,6 +367,11 @@ class EmbedManager {
     this.appOverlayOpen = open
     log.info(open ? '应用内浮层打开，被接管窗口让位' : '应用内浮层关闭，被接管窗口恢复')
     for (const binding of this.bindings.values()) {
+      // 仅在浮层打开期间收到过新矩形时补同步一次，再恢复层级与显隐
+      if (!open && binding.boundsDirty) {
+        binding.boundsDirty = false
+        await this.applyBounds(binding)
+      }
       await this.raiseBinding(binding, this.window?.isFocused() === true)
       await this.syncVisibility(binding)
     }
@@ -411,6 +433,10 @@ class EmbedManager {
     this.attaching.clear()
     this.pending.clear()
     this.stopHealthCheck()
+    if (this.blurTimer) {
+      clearTimeout(this.blurTimer)
+      this.blurTimer = null
+    }
     for (const binding of this.bindings.values()) {
       if (binding.kind === 'overlay') {
         void bridge.overlayDetach(binding.targetHwnd).then((ok) => {
@@ -486,16 +512,30 @@ class EmbedManager {
     }
   }
 
-  /** 焦点离开主窗口：如果前台是浮层目标本身，保持置顶；否则取消 */
+  /** 焦点离开主窗口：如果前台既不是主窗口也不是浮层目标本身，立刻取消置顶 */
   private async handleBlur(): Promise<void> {
-    const overlays = [...this.bindings.values()].filter(
-      (binding) => binding.kind === 'overlay' && binding.active
-    )
-    if (overlays.length === 0) return
-    const foreground = await bridge.foregroundWindow()
-    const focusedTarget =
-      foreground !== null && overlays.some((binding) => binding.targetHwnd === foreground)
-    if (!focusedTarget) await this.raiseOverlays(false)
+    const syncTopmost = async (): Promise<void> => {
+      const overlays = [...this.bindings.values()].filter(
+        (binding) => binding.kind === 'overlay' && binding.active
+      )
+      if (overlays.length === 0) return
+      const foreground = await bridge.foregroundWindow()
+      const keepTopmost =
+        foreground !== null &&
+        (foreground === this.parentHwnd ||
+          overlays.some((binding) => binding.targetHwnd === foreground))
+      if (!keepTopmost) await this.raiseOverlays(false)
+    }
+
+    await syncTopmost()
+    // Win32 blur 触发瞬间前台窗口句柄可能尚未切换完成，延时再复查一次，
+    // 防止用户切到其他应用时浮层与工作台仍残留 HWND_TOPMOST。
+    if (this.blurTimer) clearTimeout(this.blurTimer)
+    this.blurTimer = setTimeout(() => {
+      this.blurTimer = null
+      void syncTopmost().catch(() => {})
+    }, BLUR_RECHECK_DELAY)
+    this.blurTimer.unref?.()
   }
 
   /* --------------------------- 同一管道内的窗口重建 -------------------------- */
@@ -520,6 +560,10 @@ class EmbedManager {
   private async healthCheck(): Promise<void> {
     if (this.bindings.size === 0) {
       this.stopHealthCheck()
+    if (this.blurTimer) {
+      clearTimeout(this.blurTimer)
+      this.blurTimer = null
+    }
       return
     }
     // bridge 断开由管道生命周期同步通知。这里仅在原连接内跟踪目标应用窗口。
@@ -564,15 +608,17 @@ class EmbedManager {
       }
     }
 
-    // 浮层层级：主窗口聚焦或浮层自己聚焦时置顶，其它应用在前台时取消
+    // 浮层层级：严格以 Win32 前台窗口为准。只有主窗口或浮层自身处于前台时才置顶；
+    // 切到其他应用时立刻取消 TOPMOST，避免压盖其他桌面窗口。
     const overlays = [...this.bindings.values()].filter(
       (binding) => binding.kind === 'overlay' && binding.active
     )
     if (overlays.length > 0) {
       const foreground = await bridge.foregroundWindow()
       const keepTopmost =
-        this.window?.isFocused() === true ||
-        (foreground !== null && overlays.some((binding) => binding.targetHwnd === foreground))
+        foreground !== null &&
+        (foreground === this.parentHwnd ||
+          overlays.some((binding) => binding.targetHwnd === foreground))
       await this.raiseOverlays(keepTopmost)
     }
   }

@@ -9,10 +9,14 @@ use windows::Win32::System::Threading::{
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    SetForegroundWindow, ShowWindow, SwitchToThisWindow, SW_RESTORE,
+    BringWindowToTop, EnumWindows, GetClassNameW, GetClientRect, GetForegroundWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, GWL_EXSTYLE, IsIconic, IsWindowVisible, SetForegroundWindow,
+    ShowWindow, SwitchToThisWindow, SW_RESTORE,
 };
+
+const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+const WS_EX_TRANSPARENT: isize = 0x0000_0020;
 use windows::core::{BOOL, PWSTR};
 
 use crate::process::job_process_ids;
@@ -97,6 +101,13 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     }
 
     if is_shell_window(&window_class(hwnd)) {
+        return TRUE;
+    }
+
+    // 跳过鼠标穿透的透明覆盖层或工具浮窗（如 ChatGPT 的全屏辅助层 exstyle=0x2800a8），
+    // 否则按面积排序时会压过真正的主聊天窗口。
+    let exstyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (exstyle & WS_EX_TOOLWINDOW) != 0 || (exstyle & WS_EX_TRANSPARENT) != 0 {
         return TRUE;
     }
 

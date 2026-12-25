@@ -1,5 +1,6 @@
 import { BrowserWindow } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import {
   IPC,
   isProcessStartedBefore,
@@ -46,11 +47,61 @@ function broadcast(channel: string, payload?: unknown): void {
   }
 }
 
+/**
+ * 按 Agent 的真实 exe 查找已有窗口；若启动路径是版本管理 launcher
+ * （例如 WorkBuddy.exe -> versions/5.13.2/WorkBuddy-app.exe），
+ * 会继续匹配登记的 processNames 及安装目录 versions 子目录下的同名主程序。
+ */
+async function findWindowForAgent(
+  matchExe: string,
+  agent: AgentRuntime
+): Promise<Record<string, unknown> | null> {
+  const candidates = new Set<string>([matchExe])
+  const baseNames = new Set<string>(
+    (agent.window?.processNames ?? []).map((n) => (n.toLowerCase().endsWith('.exe') ? n : `${n}.exe`))
+  )
+  const dir = dirname(matchExe)
+  const versionsDir = join(dir, 'versions')
+  if (existsSync(versionsDir)) {
+    try {
+      for (const entry of readdirSync(versionsDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const subDir = join(versionsDir, entry.name)
+        for (const file of readdirSync(subDir, { withFileTypes: true })) {
+          if (!file.isFile() || !file.name.toLowerCase().endsWith('.exe')) continue
+          const stem = basename(file.name, '.exe').toLowerCase()
+          const launcherStem = basename(matchExe, '.exe').toLowerCase()
+          if (
+            baseNames.has(file.name) ||
+            Array.from(baseNames).some((b) => b.toLowerCase() === file.name.toLowerCase()) ||
+            stem === `${launcherStem}-app`
+          ) {
+            candidates.add(join(subDir, file.name))
+          }
+        }
+      }
+    } catch {
+      /* 忽略目录读取失败，退回基础 exe 匹配 */
+    }
+  }
+  for (const name of baseNames) {
+    candidates.add(name)
+  }
+
+  for (const candidate of candidates) {
+    const found = await bridge.windowFindByExe(candidate)
+    if (found?.found === true) return found
+  }
+  return null
+}
+
 class WindowSessionManager {
   private running = new Map<string, WindowSessionEntry>()
+  /** 正在启动中的会话 Promise，防止并发点击触发双启动并覆盖真实 PID */
+  private starting = new Map<string, Promise<void>>()
 
   isRunning(sessionId: string): boolean {
-    return this.running.has(sessionId)
+    return this.running.has(sessionId) || this.starting.has(sessionId)
   }
 
   runningIds(): string[] {
@@ -58,6 +109,17 @@ class WindowSessionManager {
   }
 
   async start(session: SessionRecord, agent: AgentRuntime): Promise<void> {
+    if (this.running.has(session.id)) return
+    const inflight = this.starting.get(session.id)
+    if (inflight) return inflight
+    const task = this.doStart(session, agent).finally(() => {
+      if (this.starting.get(session.id) === task) this.starting.delete(session.id)
+    })
+    this.starting.set(session.id, task)
+    return task
+  }
+
+  private async doStart(session: SessionRecord, agent: AgentRuntime): Promise<void> {
     if (this.running.has(session.id)) return
     // 包形态（Microsoft Store）条目：计划里给出真实 exe 与包激活兜底方式
     const plan = planGuiLaunch({
@@ -74,8 +136,8 @@ class WindowSessionManager {
     }
 
     // 先接管已经打开的窗口；单实例应用再次 launch 通常只是把旧窗口拉到前台
-    // 匹配用的是真实 exe 路径（matchExe），不是 Store 应用执行别名
-    const existing = await bridge.windowFindByExe(plan.matchExe)
+    // 兼容版本管理 launcher（如 WorkBuddy.exe -> versions/<ver>/WorkBuddy-app.exe）
+    const existing = await findWindowForAgent(plan.matchExe, agent)
     const existingWindow = existing?.found === true
       ? (existing.window as
           | { pid?: number; hwnd?: number; title?: string; minimized?: boolean }
@@ -152,7 +214,7 @@ class WindowSessionManager {
     }
     this.running.set(session.id, entry)
     entry.timer = setInterval(() => void this.poll(entry), POLL_INTERVAL)
-    this.broadcast({ sessionId: session.id, workspaceId: session.workspaceId })
+    this.broadcast({ sessionId: session.id, workspaceId: session.workspaceId ?? undefined })
     void this.poll(entry)
   }
 
@@ -258,7 +320,7 @@ class WindowSessionManager {
     }
     this.running.set(session.id, entry)
     entry.timer = setInterval(() => void this.poll(entry), POLL_INTERVAL)
-    this.broadcast({ sessionId: session.id, workspaceId: session.workspaceId })
+    this.broadcast({ sessionId: session.id, workspaceId: session.workspaceId ?? undefined })
     void this.poll(entry)
     recordSessionActivity(
       session,
@@ -367,7 +429,13 @@ class WindowSessionManager {
     if (!session) return false
     const agent = getAgent(session.agentId)
     if (!agent || !agent.resolvedPath) return false
-    const found = await bridge.windowFindByExe(agent.resolvedPath)
+    const plan = planGuiLaunch({
+      resolvedPath: agent.resolvedPath,
+      spawnArgs: agent.spawn.args,
+      msix: agent.msixTarget
+    })
+    const matchExe = plan?.matchExe ?? agent.resolvedPath
+    const found = await findWindowForAgent(matchExe, agent)
     if (!found || found.found !== true) return false
     const window = found.window as
       | { pid?: number; hwnd?: number; title?: string }

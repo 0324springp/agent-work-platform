@@ -7,11 +7,7 @@
   "executables": ["Qoder.exe", "Qoder CN.exe"],
   "versionArgs": [],
   "spawn": {
-    "args": [
-      "--disable-direct-composition",
-      "--disable-features=CalculateNativeWinOcclusion",
-      "--disable-backgrounding-occluded-windows"
-    ],
+    "args": [],
     "env": {}
   },
   "capabilities": ["window", "history-jsonl"],

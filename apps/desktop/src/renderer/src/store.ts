@@ -21,15 +21,32 @@ import {
 import { applyTheme, type ResolvedTheme } from './theme'
 import { loadArchivePrivacy, syncPrivacyProgress } from './onboarding-storage'
 
+export type ShellTab = 'projects' | 'tools'
 export type AppView = 'workspace' | 'history' | 'activity' | 'review'
+export type ToolView = 'overview' | 'window' | 'history'
+
+const SHELL_TAB_KEY = 'awp.shellTab'
+
+function readShellTab(): ShellTab {
+  try {
+    const saved = window.localStorage.getItem(SHELL_TAB_KEY)
+    return saved === 'tools' ? 'tools' : 'projects'
+  } catch {
+    return 'projects'
+  }
+}
 
 interface AppState {
+  shellTab: ShellTab
   agents: AgentRuntime[]
   workspaces: WorkspaceRecord[]
   sessions: SessionRecord[]
   openIds: string[]
   activeId: string | null
   view: AppView
+  openToolIds: string[]
+  activeToolId: string | null
+  toolView: ToolView
   /** 历史视图要定位到的会话（归档会话 id） */
   historyTarget: string | null
   terminalPrefs: TerminalPrefs
@@ -53,7 +70,13 @@ interface AppState {
   error: string | null
 
   init: () => Promise<void>
+  setShellTab: (tab: ShellTab) => void
   setView: (view: AppView) => void
+  setToolView: (view: ToolView) => void
+  openToolSession: (id: string) => void
+  closeToolTab: (id: string) => void
+  setActiveTool: (id: string) => void
+  openOrLaunchTool: (agentId: string, autoStart?: boolean) => Promise<void>
   /** 跳到历史视图并定位到某条归档会话 */
   openHistory: (archiveSessionId: string) => void
   clearHistoryTarget: () => void
@@ -66,7 +89,7 @@ interface AppState {
   addWorkspaceByPath: (path: string) => Promise<void>
   removeWorkspace: (id: string) => Promise<void>
   revealWorkspace: (id: string) => Promise<void>
-  createSession: (agentId: string, workspaceId: string) => Promise<void>
+  createSession: (agentId: string, workspaceId: string | null) => Promise<void>
   openSession: (id: string) => void
   closeTab: (id: string) => void
   setActive: (id: string) => void
@@ -105,13 +128,20 @@ let unsubscribeUpdate: (() => void) | null = null
 /** 等待用户确认破坏性操作的回调（模块级，不进响应式状态） */
 let confirmResolver: ((approved: boolean) => void) | null = null
 
+/** 正在拉起的 GUI 工具 agentId 集合，防止快速双击触发重复启动 */
+const launchingTools = new Set<string>()
+
 export const useApp = create<AppState>((set, get) => ({
+  shellTab: readShellTab(),
   agents: [],
   workspaces: [],
   sessions: [],
   openIds: [],
   activeId: null,
   view: 'workspace',
+  openToolIds: [],
+  activeToolId: null,
+  toolView: 'overview',
   historyTarget: null,
   terminalPrefs: DEFAULT_TERMINAL_PREFS,
   appearance: DEFAULT_APPEARANCE,
@@ -163,8 +193,11 @@ export const useApp = create<AppState>((set, get) => ({
         window.awp.settings.getAutoUpdate()
       ])
       const gateSettings = await window.awp.security.getSettings()
-      const running = sessions.find(
-        (s) => s.status === 'running' || s.status === 'waiting'
+      const runningCli = sessions.find(
+        (s) => s.mode !== 'window' && (s.status === 'running' || s.status === 'waiting')
+      )
+      const runningGui = sessions.filter(
+        (s) => s.mode === 'window' && s.status === 'running'
       )
       set({
         agents,
@@ -178,15 +211,87 @@ export const useApp = create<AppState>((set, get) => ({
         updateState,
         gateSettings,
         loaded: true,
-        openIds: running ? [running.id] : [],
-        activeId: running?.id ?? null
+        openIds: runningCli ? [runningCli.id] : [],
+        activeId: runningCli?.id ?? null,
+        openToolIds: runningGui.map((s) => s.id),
+        activeToolId: runningGui[0]?.id ?? null,
+        toolView: 'overview'
       })
     } catch (error) {
       set({ error: String(error), loaded: true })
     }
   },
 
+  setShellTab: (tab) => {
+    try {
+      window.localStorage.setItem(SHELL_TAB_KEY, tab)
+    } catch {
+      /* 存储不可用时仅本次生效 */
+    }
+    set({ shellTab: tab })
+  },
+
   setView: (view) => set({ view }),
+
+  setToolView: (toolView) => set({ toolView }),
+
+  openToolSession: (id) => {
+    set((state) => ({
+      shellTab: 'tools',
+      toolView: 'window',
+      openToolIds: state.openToolIds.includes(id) ? state.openToolIds : [...state.openToolIds, id],
+      activeToolId: id
+    }))
+  },
+
+  closeToolTab: (id) => {
+    set((state) => {
+      const nextOpen = state.openToolIds.filter((sid) => sid !== id)
+      const nextActive = lastActive(state.openToolIds, id, state.activeToolId)
+      return {
+        openToolIds: nextOpen,
+        activeToolId: nextActive,
+        toolView: nextActive ? state.toolView : 'overview'
+      }
+    })
+  },
+
+  setActiveTool: (id) => set({ activeToolId: id, toolView: 'window' }),
+
+  openOrLaunchTool: async (agentId, autoStart = true) => {
+    if (autoStart && launchingTools.has(agentId)) return
+    if (autoStart) launchingTools.add(agentId)
+    try {
+      const existingList = get().sessions.filter((s) => s.mode === 'window' && s.agentId === agentId)
+      let session = existingList.find((s) => s.status === 'running') ?? existingList[0] ?? null
+      if (!session) {
+        session = await window.awp.sessions.create({ agentId, workspaceId: null })
+        set((state) => ({
+          sessions: [session!, ...state.sessions]
+        }))
+      }
+      set((state) => ({
+        shellTab: 'tools',
+        toolView: 'window',
+        openToolIds: state.openToolIds.includes(session!.id)
+          ? state.openToolIds
+          : [...state.openToolIds, session!.id],
+        activeToolId: session!.id
+      }))
+      if (autoStart && session.status !== 'running') {
+        await window.awp.sessions.start({
+          sessionId: session.id,
+          cols: 100,
+          rows: 30
+        })
+      }
+      await get().refreshSessions()
+    } catch (error) {
+      set({ error: String(error) })
+    } finally {
+      if (autoStart) launchingTools.delete(agentId)
+    }
+  },
 
   openHistory: (archiveSessionId) =>
     set({ view: 'history', historyTarget: archiveSessionId }),
@@ -235,11 +340,18 @@ export const useApp = create<AppState>((set, get) => ({
   applySessionsChanged: async (event) => {
     if (event.removedId) {
       const removed = event.removedId
-      set((state) => ({
-        sessions: state.sessions.filter((session) => session.id !== removed),
-        openIds: state.openIds.filter((id) => id !== removed),
-        activeId: lastActive(state.openIds, removed, state.activeId)
-      }))
+      set((state) => {
+        const nextOpenToolIds = state.openToolIds.filter((id) => id !== removed)
+        const nextActiveToolId = lastActive(state.openToolIds, removed, state.activeToolId)
+        return {
+          sessions: state.sessions.filter((session) => session.id !== removed),
+          openIds: state.openIds.filter((id) => id !== removed),
+          activeId: lastActive(state.openIds, removed, state.activeId),
+          openToolIds: nextOpenToolIds,
+          activeToolId: nextActiveToolId,
+          toolView: nextActiveToolId ? state.toolView : 'overview'
+        }
+      })
       return
     }
 
@@ -300,12 +412,25 @@ export const useApp = create<AppState>((set, get) => ({
   createSession: async (agentId, workspaceId) => {
     try {
       const session = await window.awp.sessions.create({ agentId, workspaceId })
-      set((state) => ({
-        view: 'workspace',
-        sessions: [session, ...state.sessions],
-        openIds: state.openIds.includes(session.id) ? state.openIds : [...state.openIds, session.id],
-        activeId: session.id
-      }))
+      if (session.mode === 'window') {
+        set((state) => ({
+          shellTab: 'tools',
+          toolView: 'window',
+          sessions: [session, ...state.sessions],
+          openToolIds: state.openToolIds.includes(session.id)
+            ? state.openToolIds
+            : [...state.openToolIds, session.id],
+          activeToolId: session.id
+        }))
+      } else {
+        set((state) => ({
+          shellTab: 'projects',
+          view: 'workspace',
+          sessions: [session, ...state.sessions],
+          openIds: state.openIds.includes(session.id) ? state.openIds : [...state.openIds, session.id],
+          activeId: session.id
+        }))
+      }
       await get().refreshSessions()
     } catch (error) {
       set({ error: String(error) })
@@ -313,7 +438,13 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   openSession: (id) => {
+    const target = get().sessions.find((s) => s.id === id)
+    if (target?.mode === 'window') {
+      get().openToolSession(id)
+      return
+    }
     set((state) => ({
+      shellTab: 'projects',
       view: 'workspace',
       openIds: state.openIds.includes(id) ? state.openIds : [...state.openIds, id],
       activeId: id
@@ -348,11 +479,18 @@ export const useApp = create<AppState>((set, get) => ({
   removeSession: async (id) => {
     await runConfirmed(() => window.awp.sessions.remove(id))
     const sessions = get().sessions.filter((s) => s.id !== id)
-    set((state) => ({
-      sessions,
-      openIds: state.openIds.filter((sid) => sid !== id),
-      activeId: lastActive(state.openIds, id, state.activeId)
-    }))
+    set((state) => {
+      const nextOpenToolIds = state.openToolIds.filter((sid) => sid !== id)
+      const nextActiveToolId = lastActive(state.openToolIds, id, state.activeToolId)
+      return {
+        sessions,
+        openIds: state.openIds.filter((sid) => sid !== id),
+        activeId: lastActive(state.openIds, id, state.activeId),
+        openToolIds: nextOpenToolIds,
+        activeToolId: nextActiveToolId,
+        toolView: nextActiveToolId ? state.toolView : 'overview'
+      }
+    })
   },
 
   renameSession: async (id, title) => {
@@ -526,7 +664,8 @@ export function findAgent(agents: AgentRuntime[], id: string): AgentRuntime | un
 
 export function findWorkspace(
   workspaces: WorkspaceRecord[],
-  id: string
+  id: string | null | undefined
 ): WorkspaceRecord | undefined {
+  if (!id) return undefined
   return workspaces.find((workspace) => workspace.id === id)
 }

@@ -1,0 +1,18 @@
+{
+  "id": "kimi-code-cli",
+  "name": "Kimi Code CLI",
+  "kind": "cli",
+  "control": "pty",
+  "description": "Moonshot Kimi Code CLI（kimi），支持内嵌终端直接拉起",
+  "executables": ["kimi"],
+  "versionArgs": ["--version"],
+  "spawn": { "args": [], "env": {} },
+  "capabilities": ["pty"],
+  "discover": [],
+  "home": ["%USERPROFILE%/.kimi-code"],
+  "installHints": {
+    "appDataDirs": ["%USERPROFILE%/.kimi-code", "%APPDATA%/npm"],
+    "registryNames": [],
+    "appPaths": ["%APPDATA%/npm/kimi.cmd"]
+  }
+}

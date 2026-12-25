@@ -236,7 +236,8 @@ export interface ActivityEvent {
 export interface SessionRecord {
   id: string
   agentId: string
-  workspaceId: string
+  /** CLI 会话关联的工作区 id；独立 GUI 工具会话为 null */
+  workspaceId: string | null
   title: string
   mode: SessionMode
   status: SessionStatus

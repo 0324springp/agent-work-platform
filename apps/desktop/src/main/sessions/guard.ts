@@ -25,6 +25,8 @@ export function canWriteFiles(agentId: string): boolean {
  * 否则两个 Agent 会互相覆盖文件，M5 的并行编排必须先解决这一点。
  */
 export function findConflictingWriter(session: SessionRecord): SessionRecord | null {
+  // 独立 GUI 工具会话不关联工作区，不做工作区写互斥检查
+  if (!session.workspaceId) return null
   for (const other of listSessions()) {
     if (other.id === session.id) continue
     if (other.workspaceId !== session.workspaceId) continue
