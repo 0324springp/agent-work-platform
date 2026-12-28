@@ -23,7 +23,7 @@ const edgeFixtures = listEdgeFixtures()
 
 test('每个 Agent 都有正常样本与畸形样本', () => {
   const ids = agentFixtures.map((fixture) => fixture.id)
-  assert.equal(ids.length, 28)
+  assert.equal(ids.length, 30)
   for (const agentId of TEXT_AGENTS) {
     assert.ok(ids.includes(agentId + '/normal.jsonl'), agentId + ' 缺正常样本')
     assert.ok(ids.includes(agentId + '/malformed.jsonl'), agentId + ' 缺畸形样本')

@@ -3,12 +3,17 @@
   "name": "Kimi Code CLI",
   "kind": "cli",
   "control": "pty",
-  "description": "Moonshot Kimi Code CLI（kimi），支持内嵌终端直接拉起",
+  "description": "Moonshot Kimi Code CLI（kimi），支持内嵌终端直接拉起。历史会话读 %USERPROFILE%/.kimi-code/sessions/<工作区slug>/<sessionId>/agents/main/wire.jsonl：Kimi 的 wire 协议日志，用户发言、助手正文、思考、工具调用与工具结果都在这一个文件里；同目录 state.json 只存会话元数据，不进读取范围。",
   "executables": ["kimi"],
   "versionArgs": ["--version"],
   "spawn": { "args": [], "env": {} },
-  "capabilities": ["pty"],
-  "discover": [],
+  "capabilities": ["pty", "history-jsonl"],
+  "discover": [
+    {
+      "globs": ["%USERPROFILE%/.kimi-code/sessions/*/*/agents/main/wire.jsonl"],
+      "parser": "kimi-code-cli"
+    }
+  ],
   "home": ["%USERPROFILE%/.kimi-code"],
   "installHints": {
     "appDataDirs": ["%USERPROFILE%/.kimi-code", "%APPDATA%/npm"],

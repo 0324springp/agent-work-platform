@@ -438,6 +438,64 @@
         "toolNames": []
       }
     },
+    "kimi-code-cli/malformed.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [
+        "invalid-structure",
+        "malformed-line"
+      ],
+      "session": {
+        "sourceId": null,
+        "title": "畸形样本第一条",
+        "cwd": null,
+        "model": "kimi-demo",
+        "startedAt": 1796119201000,
+        "endedAt": 1796119206000,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": null,
+        "messageCount": 3,
+        "eventCount": 3,
+        "eventTypes": [
+          "message",
+          "message",
+          "message"
+        ],
+        "toolNames": []
+      }
+    },
+    "kimi-code-cli/normal.jsonl": {
+      "outcome": "session",
+      "failureKind": null,
+      "issueKinds": [],
+      "session": {
+        "sourceId": null,
+        "title": "检查 Kimi 会话解析",
+        "cwd": "D:/work/demo",
+        "model": "kimi-k3.1-pro",
+        "startedAt": 1796119200000,
+        "endedAt": 1796119214000,
+        "inputTokens": 3210,
+        "outputTokens": 140,
+        "cost": null,
+        "messageCount": 5,
+        "eventCount": 7,
+        "eventTypes": [
+          "message",
+          "reasoning",
+          "message",
+          "tool_call",
+          "tool_result",
+          "message",
+          "message"
+        ],
+        "toolNames": [
+          "read_file",
+          "read_file"
+        ]
+      }
+    },
     "minimax-code-gui-jsonl/malformed.jsonl": {
       "outcome": "session",
       "failureKind": null,
