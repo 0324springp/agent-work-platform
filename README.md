@@ -12,11 +12,11 @@
 ## 特性
 
 - **统一会话**：CLI Agent 走内嵌终端，GUI Agent 由 Rust 原生助手监护进程与窗口，状态集中可见
-- **统一归档**：14 类 Agent 的历史会话解析成统一事件，SQLite FTS5 全文检索，原始字节流可回放
+- **统一归档**：15 类 Agent 的历史会话解析成统一事件，SQLite FTS5 全文检索，原始字节流可回放
 - **统一审阅**：用 Git 隐藏 ref 记录基线，按文件 / hunk 接受或回滚改动，审阅队列串起多轮会话
 - **本地优先**：无后端、无账号、无遥测，归档数据不离开本机
 
-> 当前版本 **0.2.0**；M3 窗口嵌入与 M4 Diff 审阅仍在收尾，见下方状态表。
+> 当前版本 **0.3.0**；M3 窗口嵌入与 M4 Diff 审阅仍在收尾，见下方状态表。
 
 ## 状态
 
@@ -24,7 +24,7 @@
 |---|---|---|
 | M0 | 骨架、IPC、SQLite、日志 | ✅ 完成 |
 | M1 | CLI Agent 接入、内嵌终端、回放 | ✅ 完成（Job Object 由 M3 bridge 接替） |
-| M2 | 历史归档、嗅探器、全文搜索 | ✅ 完成（16 类 Agent 清单，其中 14 类接入归档解析，含 OpenCode / ZCode 等 SQLite） |
+| M2 | 历史归档、嗅探器、全文搜索 | ✅ 完成（16 类 Agent 清单，其中 15 类接入归档解析，含 OpenCode / ZCode 等 SQLite） |
 | M3 | GUI 监护、DWM 缩略图、窗口嵌入 | 🟡 L1/L2 完成 + L3 实验（嵌入与键盘已可用，验收中） |
 | M4 | 统一 Diff 审阅 | 🟡 核心完成（Git / 本轮文件双标签、hunk 接受回滚、审阅队列） |
 | M5 | 并行编排 | ⬜ 待开始 |
@@ -41,7 +41,7 @@
   [OpenCode](docs/adapters/opencode.md) · [Claude Code](docs/adapters/claude-code.md) ·
   [Gemini CLI](docs/adapters/gemini.md) · [Copilot CLI](docs/adapters/copilot.md) ·
   [WorkBuddy](docs/adapters/workbuddy.md) · [Qoder](docs/adapters/qoder.md) ·
-  [dsh](docs/adapters/dsh.md) · [ZCode](docs/adapters/zcode.md)
+  [dsh](docs/adapters/dsh.md) · [ZCode](docs/adapters/zcode.md) · [ChatGPT](docs/adapters/chatgpt.md)
 - 待办与问题跟踪走 GitHub Issues / Projects（维护者内部清单不随仓库发布）
 
 ## 快速开始
@@ -107,7 +107,7 @@ pnpm dist
 下载后对照即可。Windows 自带命令：
 
 ```powershell
-Get-FileHash '.\AgentWorkPlatform-0.2.0-Setup.exe' -Algorithm SHA256
+Get-FileHash '.\AgentWorkPlatform-0.3.0-Setup.exe' -Algorithm SHA256
 ```
 
 快捷键：`Ctrl+K` 快速派发会话（可选 prompt 自动发送）；`Ctrl + = / - / 0` 调整终端字号；
@@ -122,9 +122,9 @@ M3 原生助手需要 Rust 1.100+ 与 VS2019 C++ 工具链（`pnpm build:bridge`
 apps/desktop        Electron 主进程 / preload / React 渲染层
 packages/core       领域模型与存储
 packages/registry   Agent 声明式注册表
-packages/adapters   Agent 适配器实现
+packages/adapters   适配器接口（占位，暂无实现）
 packages/parsers    会话文件 → 统一事件
-packages/ui         共享 UI 组件
+packages/ui         条件类名工具 cn（占位）
 native/agent-bridge 原生助手（M3）
 docs                设计文档
 scripts             构建 / 产物自检 / 签名脚本

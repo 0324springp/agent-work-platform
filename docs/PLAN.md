@@ -66,7 +66,7 @@ apps/desktop
  └─ renderer/   React + Vite + xterm.js
 packages/core       领域模型、IPC 契约与纯逻辑（等待检测 / 改动信号 / live↔archive 配对）
 packages/registry   Agent 注册表 + 声明式清单
-packages/parsers    各家 output / 会话文件 → 统一事件（15 个 parser，覆盖 14 类 Agent 的历史归档）
+packages/parsers    各家 output / 会话文件 → 统一事件（15 个 parser，覆盖 15 类 Agent 的历史归档）
 packages/adapters   空壳：15 行，只有 AgentAdapter 接口与版本常量，无实现、无引用方
 packages/ui         空壳：6 行，只有一个 clsx 包装函数 cn（渲染层 11 处引用）
 native/agent-bridge 原生助手（Rust + windows crate，**已实现**：进程监护 / 窗口操作 / DWM 缩略图 / 窗口嵌入；方法清单见 native/agent-bridge/README.md）
@@ -92,8 +92,8 @@ native/agent-bridge 原生助手（Rust + windows crate，**已实现**：进程
 | **Antigravity** | gui | window | 缩略图 / 实验嵌入 | `~/.gemini/antigravity/conversations/*.db`（SQLite） | M3 / M2 |
 | **MiniMax Code** | gui | window | 缩略图 / 实验嵌入 | `~/.minimax/v2/sqlite/runtime-state.sqlite` + `~/.minimax/v2/sessions/**/messages.jsonl` | M3 / M2 |
 | **ChatGPT** | gui | window | 缩略图 / 实验嵌入 | `~/.codex/state_5.sqlite` + `~/.codex/sessions/**/*.jsonl.zst` | M3 / M2 |
-| **Kimi Code CLI** | cli | pty | xterm + Transcript | 历史归档解析器在 `feat/kimi-archive-history` 分支开发中 | M1 |
-| **Kimi Code** | gui | window | 缩略图 / 实验嵌入 | 历史归档待接入 | M3 |
+| **Kimi Code CLI** | cli | pty | xterm + Transcript | `~/.kimi-code/sessions/**/agents/main/wire.jsonl`（与桌面端共用，按 `state.json` 的 `clientKind` 判归属） | M1 / M2 |
+| **Kimi Code** | gui | window | 缩略图 / 实验嵌入 | 历史归档待接入（与 CLI 共用 wire.jsonl，归属判据已就绪） | M3 |
 | Aider / Cline | cli / ext | pty / readonly | — | 仓库内文件 / 插件存储 | M6 |
 | 任意未知 | — | 降级 | 通用 PTY | 嗅探向导 | M6 |
 

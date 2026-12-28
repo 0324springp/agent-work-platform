@@ -1,6 +1,8 @@
 # AgentWorkPlatform 开发计划 v0.2
 
 > 计划日期：2026-12-13 · 计划窗口：v0.2 发布准备 → v0.3 场景化
+>
+> **已被取代（2026-12-28）**：排期与进度以 `docs/DEVELOPMENT-PLAN-v0.3.md` 为准；本文保留作历史记录。
 > 读者：作者本人 + 未来加入的开发者 · 定位：**可直接照着开工的执行文档**
 > 事实依据：`docs/PUBLIC-READINESS-AUDIT.md`（现状盘点，76 处文件级证据）、`docs/MARKET-REPORT-FACT-CHECK.md`（外部事实核对：成立 6 / 有偏差 3 / 不成立 0）
 > 仓库依据：`README.md`、`docs/PLAN.md`、`docs/ROADMAP.md`、`docs/PROGRESS.md`、`docs/TODO.md`、`docs/RELEASE-CHECKLIST.md`、`docs/CODE-SIGNING.md`、`.github/workflows/ci.yml`、`package.json`

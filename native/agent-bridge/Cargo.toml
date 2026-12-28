@@ -1,6 +1,6 @@
 [package]
 name = "agent-bridge"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "AgentWorkPlatform native helper (Job Object / window / DWM thumbnail)"
 license = "MIT"
