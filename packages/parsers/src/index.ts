@@ -10,6 +10,7 @@ import { copilotParser } from './copilot'
 import { antigravityCliParser } from './antigravity-cli'
 import { minimaxCodeGuiJsonlParser } from './minimax-code-gui'
 import { chatGptGuiRolloutParser } from './chatgpt-gui'
+import { kimiCodeCliParser } from './kimi-code-cli'
 
 export * from './types'
 export * from './limits'
@@ -19,6 +20,7 @@ export * from './zcode'
 export * from './antigravity-gui'
 export * from './minimax-code-gui'
 export * from './chatgpt-gui'
+export * from './kimi-code-cli'
 export {
   piParser,
   codexParser,
@@ -30,7 +32,8 @@ export {
   copilotParser,
   antigravityCliParser,
   minimaxCodeGuiJsonlParser,
-  chatGptGuiRolloutParser
+  chatGptGuiRolloutParser,
+  kimiCodeCliParser
 }
 
 const registry = new Map<string, SessionParser>()
@@ -73,7 +76,8 @@ for (const parser of [
   copilotParser,
   antigravityCliParser,
   minimaxCodeGuiJsonlParser,
-  chatGptGuiRolloutParser
+  chatGptGuiRolloutParser,
+  kimiCodeCliParser
 ]) {
   registerParser(parser)
 }

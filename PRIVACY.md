@@ -48,6 +48,7 @@ GET，拉取 `latest.yml`（一个只有版本号与校验值的小文本）。�
 | Copilot CLI | `%USERPROFILE%/.copilot/session-state/*/events.jsonl` |
 | deepseekHarness | `%USERPROFILE%/.dsh/sessions/**/session*.zstd`<br>`%USERPROFILE%/.dsh/sessions/**/*.jsonl` |
 | Gemini CLI | `%USERPROFILE%/.gemini/tmp/*/chats/*.jsonl`<br>`%USERPROFILE%/.gemini/history/*/chats/*.jsonl` |
+| Kimi Code CLI | `%USERPROFILE%/.kimi-code/sessions/*/*/agents/main/wire.jsonl` |
 | MiniMax Code | `%USERPROFILE%/.minimax/v2/sqlite/runtime-state.sqlite`<br>`%USERPROFILE%/.minimax/v2/sessions/**/messages.jsonl` |
 | OpenCode | `%USERPROFILE%/.local/share/opencode/opencode.db` |
 | pi | `%USERPROFILE%/.pi/agent/sessions/**/*.jsonl` |

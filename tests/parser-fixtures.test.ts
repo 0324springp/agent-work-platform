@@ -50,7 +50,7 @@ test('样本集与基线一致（parser 改动会让这里变红）', () => {
 test('基线覆盖全部样本', () => {
   const baseline = readBaseline()
   const ids = Object.keys(baseline.fixtures)
-  assert.equal(ids.length, 28)
+  assert.equal(ids.length, 30)
   assert.ok(ids.includes('claude-code/normal.jsonl'))
   assert.ok(ids.includes('opencode/malformed.json'))
   assert.ok(ids.includes('zcode/normal.json'))

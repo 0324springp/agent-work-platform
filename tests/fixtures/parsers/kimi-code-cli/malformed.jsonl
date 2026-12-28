@@ -1,0 +1,12 @@
+{"type":"metadata","protocol_version":"1.5","created_at":1796119200000,"min_protocol_version":"1.5"}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"畸形样本第一条"}],"toolCalls":[],"id":"p-bad","origin":{"kind":"user"}},"time":1796119201000}
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"半截的内容
+[]
+{"type":"context.append_message","agentId":"main","message":"oops","time":1796119201500}
+{"type":"context.append_message","agentId":"main","message":{"role":"assistant","content":"not-array"},"time":1796119201600}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","uuid":"part-x","turnId":"0","step":1,"stepUuid":"step-x","block":0,"part":{"type":"text","text":"坏行之后的好行"}},"time":1796119203000}
+{"type":"context.append_loop_event","agentId":"main","event":null,"time":1796119203200}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.result","toolCallId":"c-x","result":{"output":{"weird":true}}},"time":1796119203400}
+{"type":"usage.record","agentId":"main","usage":{"inputOther":"x","output":-5},"usageScope":"turn","time":1796119203600}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"最后一条正常消息"}],"toolCalls":[],"origin":{"kind":"user"}},"time":1796119205000}
+{"type":"turn.ended","agentId":"main","turnId":0,"reason":"completed","replyModel":{"provider":"openai","model":"kimi-demo"},"time":1796119206000}
