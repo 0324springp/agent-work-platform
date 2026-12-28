@@ -70,6 +70,9 @@ test('Kimi Code CLI 保持 CLI 形态，登记 wire.jsonl 历史来源与解析�
   assert.equal(MANIFEST.discover.length, 1)
   assert.deepEqual(MANIFEST.discover[0], {
     globs: ['%USERPROFILE%/.kimi-code/sessions/*/*/agents/main/wire.jsonl'],
+    // 伴随文件：归档归属判定要读同目录的 state.json（clientKind / visibility），
+    // 登记进来才会进 PRIVACY.md 的读取范围表
+    companionGlobs: ['%USERPROFILE%/.kimi-code/sessions/*/*/state.json'],
     parser: 'kimi-code-cli'
   })
   assert.equal(getParser('kimi-code-cli'), kimiCodeCliParser)
