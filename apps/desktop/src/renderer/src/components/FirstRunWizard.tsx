@@ -546,7 +546,7 @@ export function FirstRunWizard({ privacy, onClose }: { privacy: ArchivePrivacy; 
           </div>
         </div>
 
-        <div className='flex-1 overflow-y-auto p-4'>{body}</div>
+        <div className='min-h-0 flex-1 overflow-y-auto p-4'>{body}</div>
 
         {error && (
           <div className='mx-4 mb-2 rounded-md border border-[var(--border-danger)] bg-[var(--bg-danger-soft)] px-3 py-2 text-[11.5px] text-rose-200'>

@@ -12,6 +12,14 @@ const log = createLogger('agents')
 
 const PATHEXT = ['.cmd', '.exe', '.bat', '.ps1', '.com']
 
+/** 判断候选可执行文件是不是本应用自身，避免把 AgentWorkPlatform.exe 误判为某个 Agent */
+function isSelfExecutable(filePath: string): boolean {
+  const lower = filePath.toLowerCase()
+  const execLower = (process.execPath || '').toLowerCase()
+  if (execLower && lower === execLower) return true
+  return lower.endsWith('\\agentworkplatform.exe') || lower.endsWith('/agentworkplatform.exe')
+}
+
 /** 展开 %VAR% 与 ~ */
 export function expandTemplate(template: string, env: NodeJS.ProcessEnv = process.env): string {
   let result = template.startsWith('~') ? join(env.USERPROFILE ?? '', template.slice(1)) : template
@@ -38,7 +46,7 @@ export function resolveExecutable(name: string): string | null {
   for (const dir of searchDirs()) {
     for (const candidate of candidates) {
       const full = join(dir, candidate)
-      if (isUsableExecutable(full)) return full
+      if (!isSelfExecutable(full) && isUsableExecutable(full)) return full
     }
   }
   return null
@@ -132,7 +140,7 @@ function detectOne(manifest: AgentManifest): AgentRuntime {
   for (const template of manifest.installHints.appPaths) {
     const p = expandTemplate(template)
     // 别名与 0 字节文件不是可执行文件，不能当 resolvedPath
-    if (p && isUsableExecutable(p)) {
+    if (p && !isSelfExecutable(p) && isUsableExecutable(p)) {
       return {
         ...base,
         resolvedPath: p,
@@ -145,7 +153,7 @@ function detectOne(manifest: AgentManifest): AgentRuntime {
 
   // 注册表 / 开始菜单扫描（跨机器安装路径，不依赖本机硬编码）
   const installed = resolveInstallPath(manifest)
-  if (installed) {
+  if (installed && !isSelfExecutable(installed)) {
     return {
       ...base,
       resolvedPath: installed,
@@ -156,17 +164,19 @@ function detectOne(manifest: AgentManifest): AgentRuntime {
     }
   }
 
-  // GUI：数据目录存在即视为已安装（安装路径在 M3 由 agent-bridge 补全）
-  for (const template of manifest.installHints.appDataDirs) {
-    const p = expandTemplate(template)
-    if (p && existsSync(p)) {
-      return {
-        ...base,
-        resolvedPath: null,
-        resolvedVersion: null,
-        available: true,
-        detectedVia: 'appdata',
-        note: '通过数据目录判定为已安装'
+  // 仅 GUI 允许凭数据目录兜底判定为已安装（CLI 共享 %APPDATA%/npm 等目录，只看目录会严重误报）
+  if (manifest.kind === 'gui') {
+    for (const template of manifest.installHints.appDataDirs) {
+      const p = expandTemplate(template)
+      if (p && existsSync(p)) {
+        return {
+          ...base,
+          resolvedPath: null,
+          resolvedVersion: null,
+          available: true,
+          detectedVia: 'appdata',
+          note: '通过数据目录判定为已安装'
+        }
       }
     }
   }

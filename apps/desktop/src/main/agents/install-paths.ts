@@ -202,19 +202,47 @@ export function startInstallDiscovery(): Promise<InstallIndex | null> {
 
 const HELPER_EXE = /(uninstall|unins|update|upgrade|repair|setup|install|crash|helper|elevate|launcher|feedback|report)/i
 
+/** 排除本应用自身，避免误把 AgentWorkPlatform.exe 当成某个 Agent */
+function isSelfExe(filePath: string): boolean {
+  const lower = filePath.toLowerCase()
+  const execLower = (process.execPath || '').toLowerCase()
+  if (execLower && lower === execLower) return true
+  return lower.endsWith('\\agentworkplatform.exe') || lower.endsWith('/agentworkplatform.exe')
+}
+
+/** 按非字母数字拆分词元，供短 token（如 pi / dsh）做独立词匹配 */
+function wordsOf(value: string): string[] {
+  return value
+    .toLowerCase()
+    .replace(/\.exe$/i, '')
+    .split(/[^a-z0-9\u4e00-\u9fa5]+/)
+    .filter(Boolean)
+}
+
+/** 判断注册表项/快捷方式名是否与任意 token 匹配（短 token 必须整词匹配，禁止子串误命中） */
+function matchesTokens(rawName: string, tokens: string[]): boolean {
+  const normalized = normalize(rawName)
+  if (normalized.length < 2) return false
+  const words = new Set(wordsOf(rawName))
+  return tokens.some((token) => {
+    if (token.length <= 3) return normalized === token || words.has(token)
+    return normalized.includes(token)
+  })
+}
+
 function listExeCandidates(dir: string): string[] {
   if (!dir || !existsSync(dir)) return []
   try {
     return readdirSync(dir)
       .filter((name) => name.toLowerCase().endsWith('.exe'))
       .map((name) => join(dir, name))
-      .filter(isValidFile)
+      .filter((file) => isValidFile(file) && !isSelfExe(file))
   } catch {
     return []
   }
 }
 
-/** 在目录里挑最像主程序的 exe：优先与 token 完全匹配，其次包含，排除卸载 / 更新类 */
+/** 在目录里挑最像主程序的 exe：优先与 token 完全匹配，其次包含，排除卸载 / 更新类与本应用自身；零匹配返回 null */
 function pickExe(dir: string | null, tokens: string[]): string | null {
   if (!dir) return null
   const candidates = listExeCandidates(dir).filter(
@@ -222,14 +250,20 @@ function pickExe(dir: string | null, tokens: string[]): string | null {
   )
   let best: { path: string; score: number } | null = null
   for (const file of candidates) {
-    const name = normalize(basename(file))
+    const fileBase = basename(file)
+    const name = normalize(fileBase)
+    const words = new Set(wordsOf(fileBase))
     let score = 0
     for (const token of tokens) {
       if (!token) continue
       if (name === token) score = Math.max(score, 100)
-      else if (name.includes(token) || token.includes(name)) score = Math.max(score, 60)
+      else if (token.length <= 3) {
+        if (words.has(token)) score = Math.max(score, 60)
+      } else if (name.includes(token) || token.includes(name)) {
+        score = Math.max(score, 60)
+      }
     }
-    if (score === 0) score = 10
+    if (score === 0) continue
     if (!best || score > best.score) best = { path: file, score }
   }
   return best?.path ?? null
@@ -276,16 +310,16 @@ export function resolveInstallPath(manifest: AgentManifest): string | null {
   for (const entry of data.appPaths) {
     if (!names.has(normalize(entry.name))) continue
     const path = cleanPath(entry.path)
-    if (isValidFile(path)) return path
+    if (isValidFile(path) && !isSelfExe(path)) return path
   }
 
   // 2) 卸载项
   for (const program of data.programs) {
-    const normalized = normalize(program.name)
-    if (!tokens.some((token) => normalized.includes(token))) continue
+    if (!matchesTokens(program.name, tokens)) continue
     const iconPath = cleanPath(program.icon)
     if (
       isValidFile(iconPath) &&
+      !isSelfExe(iconPath) &&
       extname(iconPath).toLowerCase() === '.exe' &&
       !HELPER_EXE.test(basename(iconPath))
     ) {
@@ -299,11 +333,9 @@ export function resolveInstallPath(manifest: AgentManifest): string | null {
 
   // 3) 开始菜单
   for (const shortcut of data.shortcuts) {
-    const normalized = normalize(shortcut.name)
-    if (normalized.length < 2) continue
-    if (!tokens.some((token) => normalized.includes(token) || token.includes(normalized))) continue
+    if (!matchesTokens(shortcut.name, tokens)) continue
     const target = shortcutTarget(shortcut.path, tokens)
-    if (target) return target
+    if (target && !isSelfExe(target)) return target
   }
 
   return null

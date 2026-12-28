@@ -12,4 +12,4 @@ export interface AgentAdapter {
 }
 
 /** M1 只实现 PTY 适配器的运行部分，见 apps/desktop/src/main/pty。 */
-export const ADAPTER_PACKAGE_VERSION = '0.3.0'
+export const ADAPTER_PACKAGE_VERSION = '0.3.1'
