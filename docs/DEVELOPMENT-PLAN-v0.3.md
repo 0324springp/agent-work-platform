@@ -4,11 +4,16 @@
 > 基线：`main` @ `a672886`（工作区干净，与 `origin/main` 同步）
 > 取代：`docs/DEVELOPMENT-PLAN-v0.2.md`（保留为历史记录，排期以本文为准）
 > 事实依据：本次独立核对（`git log v0.2.0..HEAD`、`pnpm test`、`gh release view v0.2.0`、`gh repo view`、源码与文档比对），核验记录见附录 A。
-> 决策记录（2026-12-28）：**D-1 已确认，下一版版本号 0.3.0**；A1 版本字段升级已完成，A2–A5 待做。
+> 决策记录（2026-12-28）：**D-1 已确认，下一版版本号 0.3.0**。
+> **发布记录（2026-12-28 15:46）**：A1–A5 已完成，`v0.3.0` 正式发布（Release run 52250224230，5 个资产，Latest 已指向）。
+> 本次发布**未签名**（仓库变量 `AWP_SIGNATURE_POLICY=optional`，无证书 Secrets）；资产名与 `latest.yml` 逐字一致。
+> Phase A 剩余：仅 A2 里未做的部分（`docs/adapters/` 补 5 篇新 Agent 笔记、README 首屏截图等已归入 Phase D）。
 
 ## 0. 结论先行
 
-一句话现状：**核心能力（会话托管 / 归档 / 审阅 / 首启向导 / 隐私告知 / bridge 自愈）都已完成并合入 main，但"发出去"和"验收过"停在 12-15 的 v0.2.0；12-16 至 12-28 的 26 个提交（首启向导、隐私同意、bridge 重连、6 个新 Agent 条目、Tools 页、界面整改）没有版本号可发，已装用户拿不到。**
+一句话现状（发布前，2026-12-28 15:33）：**核心能力（会话托管 / 归档 / 审阅 / 首启向导 / 隐私告知 / bridge 自愈）都已完成并合入 main，但"发出去"和"验收过"停在 12-15 的 v0.2.0；12-16 至 12-28 的 26 个提交（首启向导、隐私同意、bridge 重连、6 个新 Agent 条目、Tools 页、界面整改）没有版本号可发，已装用户拿不到。**
+
+> **当前状态（2026-12-28 15:46 发布后）**：上述 26 个提交已随 **v0.3.0** 正式发布，GitHub `releases/latest` 已指向 v0.3.0，装了 0.2.0 的用户可自动更新。下面的 F1–F5 是**发布前的核对结论**，保留作为决策依据。
 
 本轮重排依据的五条事实：
 
@@ -98,9 +103,9 @@
 
 | 项 | 来源 | 现状 | 计划阶段 |
 |---|---|---|---|
-| 26 个提交未发布（版本字段已升 0.3.0） | P0-6 / F1 | A1 完成；文档对齐、构建、打 tag、发版待做 | A2–A5 |
+| 26 个提交已随 v0.3.0 发布 | P0-6 / F1 | ✅ 2026-12-28 完成：Release `v0.3.0` 正式发布，Latest 已指向 | —（已完成） |
 | 文档全面滞后 | P0-7 / F2 | 待做 | A2 |
-| release.yml 新版门禁实测 | P0-3 | v0.2.0 跑过旧版；12-15 之后的新门禁未再实测 | A4 |
+| release.yml 新版门禁实测 | P0-3 | ✅ 2026-12-28 完成（run 52250224230） | —（已完成） |
 | `changes/service`、`changes/git`、`pty/manager`、`db/archive-repo` 补测试 | P1-6 | 4 个模块无测试 | B1 |
 | 迁移前备份 + 失败回滚 | P2-5 | 待做 | B2 |
 | 能力闸门默认策略 | P1-2 / F3 | 默认只审计 | B3 |
@@ -126,11 +131,11 @@
 
 | ID | 任务 | 落点 | 完成定义 | 人日 |
 |---|---|---|---|---|
-| A1 | 定版本 0.3.0（✅ 2026-12-28 完成版本字段升级） | 根 `package.json` / `apps/desktop/package.json` / 各 workspace 包 / `native/agent-bridge/Cargo.toml` / 文档版本号 | 全仓版本一致（已核：7 个 package.json + Cargo.toml/Cargo.lock + adapter 版本常量 + README / PROGRESS / RELEASE-CHECKLIST 当前版本行）；`v0.3.0` 标签留待 A4 打 | 0.25（已完成） |
-| A2 | 文档对齐（按下方清单） | README / PLAN / PROGRESS / TODO / ROADMAP / RELEASE-CHECKLIST | 清单逐条改完，本文 F2 中的错误陈述全部消除 | 1 |
-| A3 | 重建与自检 | `pnpm build:bridge` → `pnpm build` → `pnpm dist` → `pnpm verify:release` → `pnpm verify:assets` | 全部 PASS；产物五件套、名称无空格、含 blockmap；构建提交 = HEAD | 0.25 |
-| A4 | 实测 release.yml 新版门禁 | 打 `v0.3.0` 标签 → 草稿 → 上传前 / 线上资产名门禁 → 草稿转正式 | 新版门禁全部 PASS；线上资产名与 `latest.yml`、`SHA256SUMS` 逐字一致 | 0.5 |
-| A5 | 发布后核对 | `gh release view v0.3.0`、下载安装包核对 SHA-256 | Release 说明写清 0.2.0 之后的变化；标签 = 发布所用提交 | 0.25 |
+| A1 | 定版本 0.3.0（✅ 2026-12-28 完成并已发布） | 根 `package.json` / `apps/desktop/package.json` / 各 workspace 包 / `native/agent-bridge/Cargo.toml` / 文档版本号 | 全仓版本一致（已核：7 个 package.json + Cargo.toml/Cargo.lock + adapter 版本常量 + README / PROGRESS / RELEASE-CHECKLIST 当前版本行）；`v0.3.0` 标签留待 A4 打 | 0.25（已完成） |
+| A2 | 文档对齐（按下方清单） | README / PLAN / PROGRESS / TODO / ROADMAP / RELEASE-CHECKLIST | 🟡 已做公开面订正（README 版本 / 归档类数 15 / 空壳包目录说明 / ChatGPT 笔记链接；PLAN 的 Kimi 归档来源与 parser 覆盖类数；ROADMAP 的 15 类归档注记）；PROGRESS / TODO / RELEASE-CHECKLIST 为维护者内部文档（`.gitignore` 已排除，不随仓库发布），已同步本次发布结果 | 1（剩余归 Phase D） |
+| A3 | 重建与自检 | `pnpm build:bridge` → `pnpm build` → `pnpm dist` → `pnpm verify:release` → `pnpm verify:assets` | ✅ 2026-12-28：bridge 编译通过；本地 `release/` 被运行中的实例占用（EBUSY），改用 `AWP_RELEASE_OUTPUT=release-030` 打包成功；`verify:release` 21 项通过（签名 UNMET 按 optional 放行），`verify:assets` 16 项通过 | 0.25（已完成） |
+| A4 | 实测 release.yml 新版门禁 | 打 `v0.3.0` 标签 → 草稿 → 上传前 / 线上资产名门禁 → 草稿转正式 | ✅ 2026-12-28：tag `v0.3.0` → `7d5a635`，Release run 52250224230 全步骤通过（草稿 → 线上资产名核对 → 转正式），无空格产物名首次实测通过 | 0.5（已完成） |
+| A5 | 发布后核对 | `gh release view v0.3.0`、下载安装包核对 SHA-256 | ✅ 2026-12-28：5 个资产齐（安装包 136,255,978 B + blockmap + sha256 + latest.yml + SHA256SUMS）；`releases/latest` 已指向 v0.3.0；线上 SHA-256 `087545ff…` 与 `SHA256SUMS` 一致；`releases/latest/download/latest.yml` 返回 version 0.3.0、path 无空格文件名；安装包 HEAD 200 | 0.25（已完成） |
 
 **A2 文档对齐清单**
 
@@ -265,9 +270,9 @@
 |---|---|---|
 | 代码基线 | `git log -1` / `git status -sb` | `a672886`（2026-12-28 13:38 +0800），`main...origin/main` 同步，工作区干净 |
 | 线上版本 | `gh release view v0.2.0` | 2026-12-15 发布，Latest；资产 4 件：`AgentWorkPlatform.Setup.0.2.0.exe`、`AgentWorkPlatform.Setup.0.2.0.exe.sha256`、`latest.yml`、`SHA256SUMS`（旧点号命名，无 blockmap） |
-| 标签差距 | `git rev-parse v0.2.0^{commit}` / `git log v0.2.0..HEAD --oneline` | 标签指向 `5bfee8a`（12-15 11:39）；HEAD 领先 26 个提交 |
+| 标签差距 | `git rev-parse v0.2.0^{commit}` / `git log v0.2.0..HEAD --oneline` | 发布前：标签指向 `5bfee8a`（12-15 11:39），HEAD 领先 26 个提交；发布后 `v0.3.0` → `7d5a635` |
 | 本地产物 | `release/` 目录 | 12-28 12:31–12:32 重建的 0.2.0 五件套 `AgentWorkPlatform-0.2.0-Setup.exe`（约 136 MB）等；早于 HEAD 提交时间 13:38 |
-| Actions 运行记录 | `gh run list` | `v0.2.0` 的 Release 运行成功（2026-12-15，run 49456964686）；此后没有 Release 运行；`main` 在 `a672886` 上的 CI 成功（2026-12-28） |
+| Actions 运行记录 | `gh run list` | `v0.2.0` 的 Release 运行成功（2026-12-15，run 49456964686）；`v0.3.0` 的 Release 运行成功（2026-12-28，run 52250224230，全步骤通过）；同批 CI（run 52250208756）成功 |
 | 测试 | `pnpm test` | 298 条通过 / 0 失败（35 个测试文件，约 15 秒） |
 | Agent 清单 | `packages/registry/agents/*.json` | 16 个（8 CLI + 8 GUI）；15 个配置了 `discover` 归档来源；`kimi-code-gui` 没有 |
 | 能力闸门默认值 | `packages/core/src/gate.ts:54-56` | `audit: true`、`enforce: false`、`requireConfirmation: false` |
