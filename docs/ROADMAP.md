@@ -94,8 +94,11 @@
 **验收结果**：本机接入 10 类 Agent（pi / dsh / codex / workbuddy / qoder / opencode / zcode /
 claude-code / gemini / copilot）。上一轮全量导入为 244 个会话、约 4.2 万条事件（7 类），
 关键词可跨 Agent 检索，点击结果能定位到会话内对应事件。
-数据库当前为 **v8**（events + FTS5 + workspace origin + GUI 会话 pid/hwnd + ChangeSet；
-trigram 索引只索引每条事件前 1024 字符，真实库 843 MB → 171.9 MB，搜索仍可命中）。
+验收时数据库为 **v8**（events + FTS5 + workspace origin + GUI 会话 pid/hwnd + ChangeSet；
+trigram 索引只索引每条事件前 1024 字符，真实库 843 MB → 171.9 MB，搜索仍可命中）；当前已升到 **v11**。
+
+> 2026-12-28 补记：Agent 清单扩到 16 类（CLI 8 / GUI 8），其中 14 类已接入归档解析，
+> 新增 Antigravity CLI/GUI、MiniMax Code GUI、ChatGPT GUI；Kimi Code CLI/GUI 的归档解析待合入。
 
 > 2026-12 追加的三个 CLI（Claude Code 2.1.334 / Gemini CLI 0.72.0 / Copilot CLI 1.0.118）
 > 解析器已用本机真实会话文件验证：Claude Code 35 条事件、Gemini 3 条、Copilot 6 条，

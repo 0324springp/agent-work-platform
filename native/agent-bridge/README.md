@@ -37,7 +37,7 @@ JSON-RPC over named pipe，**NDJSON**（一行一条消息）。
 
 ```jsonl
 {"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":{"major":1,"minor":1}}}
-{"jsonrpc":"2.0","id":0,"result":{"ok":true,"protocol":{"major":1,"minor":1},"version":"0.1.0","pid":1234}}
+{"jsonrpc":"2.0","id":0,"result":{"ok":true,"protocol":{"major":1,"minor":1},"version":"0.2.0","pid":1234}}
 {"jsonrpc":"2.0","id":0,"result":{"ok":false,"code":"protocol_mismatch","protocol":{"major":1,"minor":1},"message":"客户端协议 v2.3 与 bridge 协议 v1.1 主版本不同，不兼容。请使用配套版本的应用与 agent-bridge。"}}
 ```
 

@@ -305,6 +305,22 @@ export const INSTALL_GUIDES: Record<string, AgentInstallGuide> = {
     notes: '安装后在新终端运行 kimi --version 验证；默认配置与会话目录在 %USERPROFILE%\\.kimi-code。'
   },
 
+  'kimi-code-gui': {
+    agentId: 'kimi-code-gui',
+    officialUrl: 'https://www.kimi.com',
+    officialUrlLabel: 'Kimi 官网（桌面端下载入口）',
+    method: 'download',
+    commands: [
+      {
+        label: '打开 Kimi 官网下载桌面端',
+        command: 'https://www.kimi.com'
+      }
+    ],
+    verified: false,
+    notes:
+      '本次核对未直接抓取桌面端官方下载页全文，只给官方域名入口、未声称已验证。本机实测桌面端注册表卸载项为 Kimi Code 1.8.1，安装目录不在固定 Program Files 路径，由注册表 DisplayIcon / UninstallString 或开始菜单快捷方式定位到 Kimi Code.exe；数据目录位于 %USERPROFILE%\\.kimi-code 与 %APPDATA%\\kimi-code-app。'
+  },
+
   'antigravity-gui': {
     agentId: 'antigravity-gui',
     officialUrl: 'https://antigravity.google/download/',

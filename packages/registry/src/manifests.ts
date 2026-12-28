@@ -11,6 +11,7 @@ import gemini from '../agents/gemini.json'
 import copilot from '../agents/copilot.json'
 import antigravityCli from '../agents/antigravity-cli.json'
 import kimiCodeCli from '../agents/kimi-code-cli.json'
+import kimiCodeGui from '../agents/kimi-code-gui.json'
 import antigravityGui from '../agents/antigravity-gui.json'
 import minimaxCodeGui from '../agents/minimax-code-gui.json'
 import chatgptGui from '../agents/chatgpt-gui.json'
@@ -28,6 +29,7 @@ const sources: Array<{ id: string; raw: unknown }> = [
   { id: 'copilot', raw: copilot },
   { id: 'antigravity-cli', raw: antigravityCli },
   { id: 'kimi-code-cli', raw: kimiCodeCli },
+  { id: 'kimi-code-gui', raw: kimiCodeGui },
   { id: 'antigravity-gui', raw: antigravityGui },
   { id: 'minimax-code-gui', raw: minimaxCodeGui },
   { id: 'chatgpt-gui', raw: chatgptGui }

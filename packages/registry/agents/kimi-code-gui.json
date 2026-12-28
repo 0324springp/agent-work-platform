@@ -1,0 +1,47 @@
+{
+  "id": "kimi-code-gui",
+  "name": "Kimi Code",
+  "kind": "gui",
+  "control": "window",
+  "description": "Moonshot Kimi Code 桌面端（Electron；本机实测注册表卸载项为 Kimi Code 1.8.1，可执行文件 Kimi Code.exe）。GUI 会话，通过 agent-bridge 启动 / 接管窗口，支持缩略图与实验嵌入。",
+  "executables": [
+    "Kimi Code.exe"
+  ],
+  "versionArgs": [],
+  "spawn": {
+    "args": [],
+    "env": {}
+  },
+  "capabilities": [
+    "window",
+    "embed"
+  ],
+  "discover": [],
+  "home": [
+    "%USERPROFILE%/.kimi-code",
+    "%APPDATA%/kimi-code-app"
+  ],
+  "installHints": {
+    "appDataDirs": [
+      "%APPDATA%/kimi-code-app",
+      "%LOCALAPPDATA%/kimi-code-app-updater",
+      "%USERPROFILE%/.kimi-code"
+    ],
+    "registryNames": [
+      "Kimi Code"
+    ],
+    "appPaths": [
+      "%LOCALAPPDATA%/Programs/kimi-code-app/Kimi Code.exe",
+      "%LOCALAPPDATA%/Programs/Kimi Code/Kimi Code.exe",
+      "C:/Program Files/Kimi Code/Kimi Code.exe"
+    ]
+  },
+  "window": {
+    "titlePatterns": [
+      "Kimi Code"
+    ],
+    "processNames": [
+      "Kimi Code"
+    ]
+  }
+}

@@ -395,7 +395,7 @@ preload 不得对 `@awp/core` 根入口做运行时 import；preload 不得引�
 | 停止会话 | `sessions:stop` | ✓ |
 | 审阅 diff 路径 | `changes:list`、`git:repos`、`git:status` | ✓ |
 | node-pty | 主进程 spawn + scrollback 落盘 | ✓ 不受影响（主进程不沙箱化） |
-| Rust bridge | 应用日志 | 「启动 agent-bridge」「agent-bridge 0.1.0 listening on pipe」✓ |
+| Rust bridge | 应用日志 | 「启动 agent-bridge」「agent-bridge 0.2.0 listening on pipe」✓ |
 | GUI（window 模式）会话 | `sessions:create` + `sessions:start`（workbuddy） | 会话 running，pid 23656 ✓ |
 | 通知 / 托盘 | 应用日志 | 「托盘已创建」✓ |
 | 窗口嵌入 / 缩略图 | `sessions:embedStart` / `sessions:thumbBind` | 调用成功返回 false / null——因为 Agent 窗口 8 秒内还没出 hwnd，**不是 sandbox 问题**；这两条路径的实现在主进程（`window/embed.ts`、`window/thumbnail.ts`），不受渲染进程沙箱影响 |

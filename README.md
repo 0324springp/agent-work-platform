@@ -4,19 +4,19 @@
 
 支持两类 Agent：
 
-- **CLI Agent**（pi / Codex / OpenCode / Claude Code / Gemini CLI / Copilot CLI）→ 内嵌终端 + 结构化 Transcript
-- **GUI Agent**（WorkBuddy / Qoder / deepseekHarness / ZCode）→ 进程监护 + 窗口缩略图 / 实验嵌入 + 历史归档
+- **CLI Agent**（pi / Codex / OpenCode / Claude Code / Gemini CLI / Copilot CLI / Antigravity CLI / Kimi Code CLI）→ 内嵌终端 + 结构化 Transcript
+- **GUI Agent**（WorkBuddy / Qoder / deepseekHarness / ZCode / Antigravity / MiniMax Code / ChatGPT / Kimi Code）→ 进程监护 + 窗口缩略图 / 实验嵌入 + 历史归档
 
 整个应用是**纯本地**的 Windows 桌面程序——没有服务端、没有账号、没有遥测，会话归档、全文检索、Diff 审阅都在你自己机器上完成，数据目录固定在 `%APPDATA%/AgentWorkPlatform/data`。各 Agent 自身的联网行为由它们自己负责，工作台不代理、不上传（详见 [隐私说明](PRIVACY.md)）。
 
 ## 特性
 
 - **统一会话**：CLI Agent 走内嵌终端，GUI Agent 由 Rust 原生助手监护进程与窗口，状态集中可见
-- **统一归档**：10 类 Agent 的历史会话解析成统一事件，SQLite FTS5 全文检索，原始字节流可回放
+- **统一归档**：14 类 Agent 的历史会话解析成统一事件，SQLite FTS5 全文检索，原始字节流可回放
 - **统一审阅**：用 Git 隐藏 ref 记录基线，按文件 / hunk 接受或回滚改动，审阅队列串起多轮会话
 - **本地优先**：无后端、无账号、无遥测，归档数据不离开本机
 
-> 目前是 0.1.0 的早期版本，M3 窗口嵌入与 M4 Diff 审阅仍在收尾，见下方状态表。
+> 当前版本 **0.2.0**；M3 窗口嵌入与 M4 Diff 审阅仍在收尾，见下方状态表。
 
 ## 状态
 
@@ -24,13 +24,13 @@
 |---|---|---|
 | M0 | 骨架、IPC、SQLite、日志 | ✅ 完成 |
 | M1 | CLI Agent 接入、内嵌终端、回放 | ✅ 完成（Job Object 由 M3 bridge 接替） |
-| M2 | 历史归档、嗅探器、全文搜索 | ✅ 完成（10 类 Agent 已导入，含 OpenCode / ZCode SQLite；DB v8 索引优化） |
+| M2 | 历史归档、嗅探器、全文搜索 | ✅ 完成（16 类 Agent 清单，其中 14 类接入归档解析，含 OpenCode / ZCode 等 SQLite） |
 | M3 | GUI 监护、DWM 缩略图、窗口嵌入 | 🟡 L1/L2 完成 + L3 实验（嵌入与键盘已可用，验收中） |
 | M4 | 统一 Diff 审阅 | 🟡 核心完成（Git / 本轮文件双标签、hunk 接受回滚、审阅队列） |
 | M5 | 并行编排 | ⬜ 待开始 |
 | M6 | 打磨扩展 | ⬜ 待开始 |
 
-当前数据库 `user_version = 10`。
+当前数据库 `user_version = 11`。
 
 ## 文档
 
@@ -46,8 +46,8 @@
 
 ## 快速开始
 
-从仓库的 Releases 页面下载 `AgentWorkPlatform Setup <version>.exe`（Windows 10 1809+ / x64）直接安装。
-每个 Release 同时附带三样东西：安装包、`AgentWorkPlatform Setup <version>.exe.sha256`（校验值）、
+从仓库的 Releases 页面下载 `AgentWorkPlatform-<version>-Setup.exe`（Windows 10 1809+ / x64）直接安装。
+每个 Release 同时附带三样东西：安装包、`AgentWorkPlatform-<version>-Setup.exe.sha256`（校验值）、
 `latest.yml`（自动更新清单）。安装包当前**未做代码签名**，首次运行请先核对 SHA-256，再按下面「安装提示」放行。
 
 正式版会检查更新（可在「设置 → 自动更新」关闭）；开发模式与预发布版本不参与自动更新。
@@ -93,7 +93,7 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-bu
 pnpm dist
 ```
 
-产物：`release/AgentWorkPlatform Setup <version>.exe`（应用图标见 `apps/desktop/build/`），
+产物：`release/AgentWorkPlatform-<version>-Setup.exe`（应用图标见 `apps/desktop/build/`），
 以及 `pnpm release:checksum` 生成的 `.sha256` 与 `SHA256SUMS` 校验文件。
 
 ### 安装提示（公开版本未签名）
@@ -103,11 +103,11 @@ pnpm dist
 也可能弹「Windows 已保护你的电脑」。点「更多信息 → 仍要运行」即可继续，这是未签名的正常提示，
 不是文件损坏；若机器开了 Smart App Control 或企业策略，可能直接被拦且没有绕过按钮。
 
-**请先核对 SHA-256 再运行**：每个 Release 都会附带 `AgentWorkPlatform Setup <version>.exe.sha256`，
+**请先核对 SHA-256 再运行**：每个 Release 都会附带 `AgentWorkPlatform-<version>-Setup.exe.sha256`，
 下载后对照即可。Windows 自带命令：
 
 ```powershell
-Get-FileHash '.\AgentWorkPlatform Setup 0.1.0.exe' -Algorithm SHA256
+Get-FileHash '.\AgentWorkPlatform-0.2.0-Setup.exe' -Algorithm SHA256
 ```
 
 快捷键：`Ctrl+K` 快速派发会话（可选 prompt 自动发送）；`Ctrl + = / - / 0` 调整终端字号；

@@ -108,8 +108,9 @@
 > 与重写的 `scripts/verify-release.mjs`（退出码 0/1/2/3/4/5 可判定，未签名不放过）；已接 electron-updater
 > （只在正式版通道启用、更新源集中在 `apps/desktop/update-feed.json`、设置页可关闭、失败可回退）；
 > README / PRIVACY / CONTRIBUTING / docs/PLAN.md 已按代码事实订正。
-> **仍未做**：P0-4 代码签名（证书申请与私钥保管由维护者本人处理，workflow 已留好 Secrets 注入点）；
-> P0-6 版本号仍是 `0.1.0`（对外可安装版定为 `0.2.0`，打 tag 前再改）。
+> **仍未做**：P0-4 代码签名（证书申请与私钥保管由维护者本人处理，workflow 已留好 Secrets 注入点）。
+> **更新（2026-12-28）**：P0-6 完成，版本号统一为 `0.2.0`（根 / `apps/desktop` / workspace 包 / Rust bridge / 文档），
+> 本地产物已按 0.2.0 重新构建（`AgentWorkPlatform-0.2.0-Setup.exe`）。
 
 **目标**：把"能装"从主观感受变成可复现的事实——任何人 clone 仓库都能产出与 Release 一致的安装包，且安装包有签名、有更新通道。
 
@@ -122,8 +123,8 @@
 | P0-3 | 发布 workflow | 新增 `.github/workflows/release.yml` | install → test → typecheck → build → build:bridge → dist → `pnpm verify:release` → 上传 Release + SHA256 + `latest.yml` |
 | P0-4 | 代码签名 | `scripts/sign-release.mjs`（已支持 PFX / 证书库 / SHA1 三种接法，无需改 `electron-builder.config.mjs`） | 首选 SignPath Foundation 免费申请；兜底 Certum Open Source 或 IV 自购（路线见 `docs/CODE-SIGNING.md`） |
 | P0-5 | 自动更新 | `apps/desktop/package.json`（已引入 electron-updater 6.8.11）、`apps/desktop/electron-builder.config.mjs` | 引入 electron-updater + generic provider，指向 GitHub Releases；**同时必须**改 `PRIVACY.md` / `README.md` 并提供关闭开关 |
-| P0-6 | 版本号策略 | 根 `package.json`（当前 `0.1.0`） | SemVer；公开可安装版定为 `0.2.0`；tag 与 package.json version 对齐 |
-| P0-7 | 文档对齐（只修会误导用户的） | `README.md:33`（写 `user_version = 8`，实际 10，见 `docs/PROGRESS.md:20`）、`README.md:50,77`（未签名说明）、`renderer/components/AgentDoctor.tsx:97`（停留在 M3 前）、`docs/PLAN.md:152`（写"56 个 invoke 通道"）、`docs/PLAN.md:69,71`（声称 `packages/adapters` / `packages/ui` 有内容） | 一次性订正，并把"文档-实现对照"列入发版 checklist |
+| P0-6 | 版本号策略 | 根 `package.json`（已统一为 `0.2.0`） | ✅ 已完成（2026-12-28）：SemVer；公开可安装版 `0.2.0`；根 / `apps/desktop` / workspace 包 / `native/agent-bridge/Cargo.toml` / 文档全部对齐；tag 与 package.json version 对齐 |
+| P0-7 | 文档对齐（只修会误导用户的） | `README.md:33`（写 `user_version = 8`，实际 10，见 `docs/PROGRESS.md:20`）、`README.md:50,77`（未签名说明）、`renderer/components/AgentDoctor.tsx:97`（停留在 M3 前）、`docs/PLAN.md:152`（写"56 个 invoke 通道"）、`docs/PLAN.md:69,71`（声称 `packages/adapters` / `packages/ui` 有内容） | ✅ 已完成（2026-12-28 复核：README 已对齐版本 0.2.0 / DB v11 / 16 类 Agent 清单 / 14 类归档解析；PLAN 已对齐 75 invoke / 74 接线）；并把"文档-实现对照"列入发版 checklist |
 
 > **P0-5 的连带义务**：【现状】`PRIVACY.md`「这份说明会不会变」已承诺"以后如果要加自动更新、崩溃上报或任何数据同步，会先在 README 和本文件明确写出，并提供关闭方式，不会悄悄加"。**加自动更新必须先改隐私说明**，这不是可选项。
 
