@@ -3,7 +3,7 @@
   "name": "Kimi Code CLI",
   "kind": "cli",
   "control": "pty",
-  "description": "Moonshot Kimi Code CLI（kimi），支持内嵌终端直接拉起。历史会话读 %USERPROFILE%/.kimi-code/sessions/<工作区slug>/<sessionId>/agents/main/wire.jsonl：Kimi 的 wire 协议日志，用户发言、助手正文、思考、工具调用与工具结果都在这一个文件里；同目录 state.json 只存会话元数据，不进读取范围。",
+  "description": "Moonshot Kimi Code CLI（kimi），支持内嵌终端直接拉起。历史会话读 %USERPROFILE%/.kimi-code/sessions/<工作区slug>/<sessionId>/agents/main/wire.jsonl：Kimi 的 wire 协议日志，用户发言、助手正文、思考、工具调用与工具结果都在这一个文件里。CLI 与桌面端共用这份正文，所以归属按同目录 state.json 的 clientKind 判定（clientKind=desktop 的会话归桌面端条目，本条目跳过，避免同一段历史归档两次；判据见 apps/desktop/src/main/archive/ownership.ts）；state.json 作为伴随文件读取，只取归属判定要的 clientKind / visibility。",
   "executables": ["kimi"],
   "versionArgs": ["--version"],
   "spawn": { "args": [], "env": {} },
@@ -11,6 +11,7 @@
   "discover": [
     {
       "globs": ["%USERPROFILE%/.kimi-code/sessions/*/*/agents/main/wire.jsonl"],
+      "companionGlobs": ["%USERPROFILE%/.kimi-code/sessions/*/*/state.json"],
       "parser": "kimi-code-cli"
     }
   ],

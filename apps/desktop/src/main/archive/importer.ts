@@ -34,6 +34,7 @@ import { importZCodeDb } from './zcode'
 import { importAntigravityGuiDb } from './antigravity-gui'
 import { importMiniMaxGuiDb } from './minimax-code-gui'
 import { importChatGptGuiDb } from './chatgpt-gui'
+import { evaluateKimiOwnership, kimiDesktopEntryCanTakeOver } from './kimi'
 import { decompressZstdFrames, looksLikeZstd } from './zstd'
 
 const log = createLogger('archive')
@@ -76,6 +77,11 @@ const MAX_EVENTS_PER_SESSION = 20_000
  * 6：minimax-code / chatgpt 两个条目下线，来源改由 minimax-code-gui /
  * chatgpt-gui 接管 —— 归档里的 agentId 变了，必须整批重导，
  * 否则旧条目留下的会话记录会和新条目导入的记录重复。
+ *
+ * 下一次递增的触发条件（还没到）：桌面端条目（kimi-code-gui）接入 Kimi 历史源后，
+ * 桌面端会话的归档标识会从 kimi-code-cli:<sessionId> 变成 kimi-code-gui:<sessionId>，
+ * 届时必须递增版本号整批重导，并把 CLI 侧同会话的旧记录清掉，
+ * 否则同一会话在历史里会出现两条。归属规则见 ./ownership.ts。
  */
 const PARSER_VERSION = 6
 
@@ -189,6 +195,23 @@ async function importOne(
   signal: AbortSignal
 ): Promise<'imported' | 'skipped' | 'failed'> {
   if (source.kind === 'sqlite-db') return 'skipped'
+
+  // Kimi 归属闸门：CLI 与桌面端共用同一份 wire.jsonl，同一段历史只能归一个条目。
+  // 归属方不是当前读者就跳过 —— 同一会话进两份归档，历史上就会看到两条一样的对话。
+  const kimi = evaluateKimiOwnership(
+    source.path,
+    source.agentId,
+    kimiDesktopEntryCanTakeOver(AGENT_MANIFESTS)
+  )
+  if (kimi && !kimi.archive) {
+    log.debug('Kimi 会话归属其它条目，已跳过', {
+      path: source.path,
+      owner: kimi.owner,
+      reader: source.agentId
+    })
+    return 'skipped'
+  }
+
   const info = await stat(source.path)
   signal.throwIfAborted()
   const previous = getArchivedSourceState(source.path)
