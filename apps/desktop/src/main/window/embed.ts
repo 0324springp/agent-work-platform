@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, screen } from 'electron'
 import { IPC, type BridgeStatus, type SessionRecord, type ThumbRectInput } from '@awp/core'
 import {
   bridge,
@@ -13,6 +13,10 @@ const log = createLogger('embed')
 const HEALTH_INTERVAL = 1000
 /** blur 后延迟复查前台窗口，等待 Windows 完成焦点切换 */
 const BLUR_RECHECK_DELAY = 120
+/** 主窗口从最小化恢复后补刷一次边界与重绘的延迟：等待 Windows 恢复动画与合成器就绪 */
+const RESTORE_REPAINT_DELAY = 180
+/** 跨 DPI 显示器拖拽后补刷一次边界的延迟：等待 WM_DPICHANGED 完成缩放 */
+const DPI_REPAINT_DELAY = 120
 /** 子窗口嵌入后复查 DComp 的延迟：给 Chromium 合成器留出初始化时间 */
 const DCOMP_RECHECK_DELAY = 900
 /** WS_EX_NOREDIRECTIONBITMAP：DirectComposition 窗口，SetParent 子窗口会黑屏 */
@@ -38,6 +42,8 @@ interface EmbedBinding {
   degraded: boolean
   /** 浮层打开或最小化期间是否收到了新的目标矩形，恢复时需补同步一次 */
   boundsDirty?: boolean
+  /** 最近一次来自渲染层的逻辑坐标（CSS px），跨 DPI 切换时用于立即重算物理矩形 */
+  lastInput?: ThumbRectInput
 }
 
 interface Rect {
@@ -63,6 +69,12 @@ class EmbedManager {
   private appOverlayOpen = false
   private healthTimer: ReturnType<typeof setInterval> | null = null
   private blurTimer: ReturnType<typeof setTimeout> | null = null
+  private restoreTimer: ReturnType<typeof setTimeout> | null = null
+  private dpiTimer: ReturnType<typeof setTimeout> | null = null
+  private lastScaleFactor: number | null = null
+  private overlayMoveInFlight = false
+  private overlayMovePending = false
+  private overlayMoveNeedsRecalc = false
   private generation = 0
   private interrupted = new Map<string, EmbedBinding>()
   private cleanup: Promise<void> = Promise.resolve()
@@ -80,6 +92,16 @@ class EmbedManager {
       clearTimeout(this.blurTimer)
       this.blurTimer = null
     }
+    if (this.restoreTimer) {
+      clearTimeout(this.restoreTimer)
+      this.restoreTimer = null
+    }
+    if (this.dpiTimer) {
+      clearTimeout(this.dpiTimer)
+      this.dpiTimer = null
+    }
+    this.overlayMovePending = false
+    this.overlayMoveNeedsRecalc = false
     for (const [id, binding] of this.bindings) this.interrupted.set(id, binding)
     for (const [id, binding] of this.attaching) this.interrupted.set(id, binding)
     const sessions = new Set([...this.bindings.keys(), ...this.pending.keys(), ...this.attaching.keys()])
@@ -103,21 +125,50 @@ class EmbedManager {
     }
   }
 
+  private readScaleFactor(window: BrowserWindow): number | null {
+    try {
+      if (typeof window.getBounds !== 'function' || typeof screen?.getDisplayMatching !== 'function') {
+        return null
+      }
+      return screen.getDisplayMatching(window.getBounds()).scaleFactor
+    } catch {
+      return null
+    }
+  }
+
   attach(window: BrowserWindow): void {
     this.window = window
     this.parentHwnd = nativeHandleOf(window)
+    this.lastScaleFactor = this.readScaleFactor(window)
     window.on('resize', () => {
       this.clientSize = null
+      this.lastScaleFactor = this.readScaleFactor(window)
     })
-    // 浮层嵌入是独立顶层窗口，主窗口移动时必须重算屏幕坐标
+    // 浮层嵌入是独立顶层窗口，主窗口移动时必须重算屏幕坐标；
+    // 跨 DPI 显示器拖拽时先清 clientSize 并用 lastInput 重算物理尺寸，避免先弹出旧 DPI 尺寸的窗口。
     window.on('move', () => {
-      void this.reapplyOverlays()
+      const nextScale = this.readScaleFactor(window)
+      const dpiChanged =
+        nextScale !== null && this.lastScaleFactor !== null && nextScale !== this.lastScaleFactor
+      if (dpiChanged) {
+        this.lastScaleFactor = nextScale
+        this.clientSize = null
+        this.scheduleDpiRepaint()
+      }
+      void this.reapplyOverlays(dpiChanged)
       if (window.isFocused()) void this.raiseOverlays(true)
     })
-    // Electron 的 DirectComposition 表面可能盖住 owned window：聚焦时主动置顶
-    window.on('focus', () => void this.raiseOverlays(true))
+    // Electron 的 DirectComposition 表面可能盖住 owned window；切走一段时间再切回时
+    // 外部窗口合成表面可能挂起或失同步，聚焦/显示时主动重同步边界并恢复层级。
+    window.on('focus', () => {
+      void this.raiseOverlays(true)
+      void this.repaintVisibleBindings(true)
+    })
     window.on('show', () => {
-      if (window.isFocused()) void this.raiseOverlays(true)
+      if (window.isFocused()) {
+        void this.raiseOverlays(true)
+        void this.repaintVisibleBindings(true)
+      }
     })
     window.on('blur', () => void this.handleBlur())
     window.on('minimize', () => void this.setAllVisible(false))
@@ -160,6 +211,7 @@ class EmbedManager {
     const existing = this.bindings.get(session.id)
     if (existing && existing.targetHwnd === session.hwnd) {
       existing.rect = rect
+      existing.lastInput = input
       existing.active = true
       // 显示状态不能在这里直接置 true：应用内浮层打开或主窗口最小化时都不该显示
       const ok = await this.applyBounds(existing)
@@ -186,6 +238,7 @@ class EmbedManager {
       return false
     }
     if (generation !== this.generation) return false
+    binding.lastInput = input
     this.bindings.set(session.id, binding)
     this.startHealthCheck()
     // 子窗口嵌入可能踩到 DComp 判定时序坑：窗口刚起来时还没有 WS_EX_NOREDIRECTIONBITMAP，
@@ -328,6 +381,7 @@ class EmbedManager {
     // 旧的 resize、重绘和切回会话只能移动已有绑定，不能创建新的嵌入。
     const binding = this.bindings.get(session.id)
     if (!binding || binding.targetHwnd !== session.hwnd) return false
+    binding.lastInput = input
     binding.rect = this.toPhysical(input, await this.getClientSize(input))
     if (this.bindings.get(session.id) !== binding) return false
     // 应用内浮层（设置页 / 体检 / 向导等）打开或主窗口最小化期间，
@@ -393,6 +447,30 @@ class EmbedManager {
     if (next === binding.visible) return
     binding.visible = next
     await this.setBindingVisible(binding, next)
+    // 从隐藏切回显示（切换 Tab / 恢复主窗口 / 关闭浮层）时补刷一次边界与重绘，
+    // 避免 Chromium / DirectComposition 窗口停在黑屏或需要用户手动点「重绘」。
+    if (next && !this.appOverlayOpen) {
+      binding.boundsDirty = false
+      await this.applyBounds(binding)
+      if (binding.kind === 'overlay') {
+        await this.raiseBinding(binding, this.window?.isFocused() === true)
+      }
+    }
+  }
+
+  /** 对当前应显示的绑定主动重同步边界并重绘（用于最小化恢复、切回主窗口） */
+  private async repaintVisibleBindings(focused = this.window?.isFocused() === true): Promise<void> {
+    if (this.minimized || this.appOverlayOpen) return
+    const generation = this.generation
+    for (const binding of this.bindings.values()) {
+      if (generation !== this.generation || this.minimized || this.appOverlayOpen) return
+      if (!this.shouldShow(binding)) continue
+      binding.boundsDirty = false
+      await this.applyBounds(binding)
+      if (binding.kind === 'overlay') {
+        await this.raiseBinding(binding, focused)
+      }
+    }
   }
 
   async detach(sessionId: string): Promise<void> {
@@ -437,6 +515,17 @@ class EmbedManager {
       clearTimeout(this.blurTimer)
       this.blurTimer = null
     }
+    if (this.restoreTimer) {
+      clearTimeout(this.restoreTimer)
+      this.restoreTimer = null
+    }
+    if (this.dpiTimer) {
+      clearTimeout(this.dpiTimer)
+      this.dpiTimer = null
+    }
+    this.overlayMovePending = false
+    this.overlayMoveNeedsRecalc = false
+    this.lastScaleFactor = null
     for (const binding of this.bindings.values()) {
       if (binding.kind === 'overlay') {
         void bridge.overlayDetach(binding.targetHwnd).then((ok) => {
@@ -467,10 +556,28 @@ class EmbedManager {
   /** 主窗口最小化 / 还原：只影响实际显示，不改渲染层的 active 期望 */
   private async setAllVisible(visible: boolean): Promise<void> {
     this.minimized = !visible
+    if (this.restoreTimer) {
+      clearTimeout(this.restoreTimer)
+      this.restoreTimer = null
+    }
+    if (this.dpiTimer) {
+      clearTimeout(this.dpiTimer)
+      this.dpiTimer = null
+    }
     for (const binding of this.bindings.values()) {
       await this.syncVisibility(binding)
     }
-    if (visible && this.window?.isFocused()) await this.raiseOverlays(true)
+    if (!visible) return
+
+    const generation = this.generation
+    await this.repaintVisibleBindings()
+    // Windows 恢复动画结束前 DComp/Chromium 合成表面可能尚未重建，延时再补刷一次
+    this.restoreTimer = setTimeout(() => {
+      this.restoreTimer = null
+      if (generation !== this.generation) return
+      void this.repaintVisibleBindings().catch((error) => log.debug('恢复重绘中断', { error: String(error) }))
+    }, RESTORE_REPAINT_DELAY)
+    this.restoreTimer.unref?.()
   }
 
   /**
@@ -498,10 +605,47 @@ class EmbedManager {
     await bridge.overlayRaise(binding.targetHwnd, topmost)
   }
 
-  private async reapplyOverlays(): Promise<void> {
-    for (const binding of this.bindings.values()) {
-      if (binding.kind !== 'overlay' || !binding.active) continue
-      await bridge.overlaySetBounds({ targetHwnd: binding.targetHwnd, ...binding.rect })
+  private scheduleDpiRepaint(): void {
+    if (this.dpiTimer) clearTimeout(this.dpiTimer)
+    const generation = this.generation
+    this.dpiTimer = setTimeout(() => {
+      this.dpiTimer = null
+      if (generation !== this.generation || this.minimized || this.appOverlayOpen) return
+      this.clientSize = null
+      void this.reapplyOverlays(true)
+    }, DPI_REPAINT_DELAY)
+    this.dpiTimer.unref?.()
+  }
+
+  private async reapplyOverlays(recalc = false): Promise<void> {
+    if (recalc) this.overlayMoveNeedsRecalc = true
+    if (this.overlayMoveInFlight) {
+      // 拖拽期间合并高频 move 事件：等当前 IPC 返回后只追发最新一次位置/尺寸
+      this.overlayMovePending = true
+      return
+    }
+    this.overlayMoveInFlight = true
+    const generation = this.generation
+    try {
+      do {
+        this.overlayMovePending = false
+        const shouldRecalc = this.overlayMoveNeedsRecalc
+        this.overlayMoveNeedsRecalc = false
+        for (const binding of this.bindings.values()) {
+          if (generation !== this.generation) return
+          if (binding.kind !== 'overlay' || !binding.active) continue
+          if (shouldRecalc && binding.lastInput) {
+            const client = await this.getClientSize(binding.lastInput)
+            if (generation !== this.generation || this.bindings.get(binding.sessionId) !== binding) {
+              continue
+            }
+            binding.rect = this.toPhysical(binding.lastInput, client)
+          }
+          await bridge.overlaySetBounds({ targetHwnd: binding.targetHwnd, ...binding.rect })
+        }
+      } while (this.overlayMovePending && generation === this.generation)
+    } finally {
+      this.overlayMoveInFlight = false
     }
   }
 

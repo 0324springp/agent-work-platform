@@ -25,4 +25,8 @@ export class BrowserWindow {
   }
 }
 
-export default { app, BrowserWindow }
+export const screen = {
+  getDisplayMatching: () => ({ scaleFactor: 1 })
+}
+
+export default { app, BrowserWindow, screen }

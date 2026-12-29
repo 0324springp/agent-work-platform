@@ -16,7 +16,7 @@
 - **统一审阅**：用 Git 隐藏 ref 记录基线，按文件 / hunk 接受或回滚改动，审阅队列串起多轮会话
 - **本地优先**：无后端、无账号、无遥测，归档数据不离开本机
 
-> 当前版本 **0.3.0**；M3 窗口嵌入与 M4 Diff 审阅仍在收尾，见下方状态表。
+> 当前版本 **0.3.2**；M3 窗口嵌入与 M4 Diff 审阅仍在收尾，见下方状态表。
 
 ## 状态
 
@@ -107,7 +107,7 @@ pnpm dist
 下载后对照即可。Windows 自带命令：
 
 ```powershell
-Get-FileHash '.\AgentWorkPlatform-0.3.0-Setup.exe' -Algorithm SHA256
+Get-FileHash '.\AgentWorkPlatform-0.3.2-Setup.exe' -Algorithm SHA256
 ```
 
 快捷键：`Ctrl+K` 快速派发会话（可选 prompt 自动发送）；`Ctrl + = / - / 0` 调整终端字号；
