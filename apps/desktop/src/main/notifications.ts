@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   app,
   BrowserWindow,
@@ -15,10 +17,23 @@ const log = createLogger('notify')
 const TRAY_SIZE = 16
 
 /**
- * 运行时生成 16x16 的字母 A 图标，避免为了一个托盘图标去打包二进制资源。
- * createFromBitmap 接收的是 BGRA 原始像素。
+ * 优先加载应用专属图标（icon.ico / icon.png）；找不到时回退到 16x16 点阵 A 图标。
  */
 function buildTrayImage(): Electron.NativeImage {
+  const candidates = [
+    join(process.resourcesPath, 'icon.ico'),
+    join(process.resourcesPath, 'icon.png'),
+    join(__dirname, '../../build/icon.ico'),
+    join(__dirname, '../../build/icon.png')
+  ]
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue
+    const img = nativeImage.createFromPath(candidate)
+    if (!img.isEmpty()) {
+      return img.resize({ width: TRAY_SIZE, height: TRAY_SIZE, quality: 'best' })
+    }
+  }
+
   const size = TRAY_SIZE
   const buffer = Buffer.alloc(size * size * 4)
   const accent = [139, 92, 246]

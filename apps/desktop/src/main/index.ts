@@ -1,4 +1,5 @@
 import { app, BrowserWindow, shell } from 'electron'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { closeDb, openDb } from './db'
 import { reconcileRunningSessions, listSessions } from './db/repositories'
@@ -32,7 +33,18 @@ app.commandLine.appendSwitch('disable-direct-composition')
 
 let mainWindow: BrowserWindow | null = null
 
+function resolveAppIconPath(): string | undefined {
+  const candidates = [
+    join(process.resourcesPath, 'icon.ico'),
+    join(process.resourcesPath, 'icon.png'),
+    join(__dirname, '../../build/icon.ico'),
+    join(__dirname, '../../build/icon.png')
+  ]
+  return candidates.find((p) => existsSync(p))
+}
+
 function createWindow(): void {
+  const icon = resolveAppIconPath()
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -42,6 +54,7 @@ function createWindow(): void {
     autoHideMenuBar: true,
     backgroundColor: windowBackgroundColor(),
     title: 'AgentWorkPlatform',
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       // sandbox: true —— 渲染进程没有 Node 能力，只能用 contextBridge 暴露的 API。

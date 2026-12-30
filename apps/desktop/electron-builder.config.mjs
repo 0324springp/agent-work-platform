@@ -40,17 +40,29 @@ const config = {
     {
       from: '../../native/agent-bridge/target/release/agent-bridge.exe',
       to: 'agent-bridge.exe'
+    },
+    {
+      from: 'build/icon.ico',
+      to: 'icon.ico'
+    },
+    {
+      from: 'build/icon.png',
+      to: 'icon.png'
     }
   ],
   asar: true,
   npmRebuild: false,
   win: {
+    icon: 'build/icon.ico',
     target: [{ target: 'nsis', arch: ['x64'] }]
   },
   nsis: {
     oneClick: false,
     allowToChangeInstallationDirectory: true,
-    createDesktopShortcut: true
+    createDesktopShortcut: true,
+    installerIcon: 'build/icon.ico',
+    uninstallerIcon: 'build/icon.ico',
+    installerHeaderIcon: 'build/icon.ico'
   }
 }
 
