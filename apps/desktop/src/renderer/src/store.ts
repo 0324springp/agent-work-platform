@@ -6,6 +6,7 @@ import {
   DEFAULT_TERMINAL_PREFS,
   decodeConfirmRequired,
   type AgentRuntime,
+  type AppInfo,
   type ArchivePrivacy,
   type BridgeStatusEvent,
   type ConfirmRequestPayload,
@@ -56,6 +57,8 @@ interface AppState {
   notificationPrefs: NotificationPrefs
   /** 自动更新状态（主进程推送） */
   updateState: UpdateState | null
+  /** 主进程返回的应用信息（版本号与运行环境） */
+  appInfo: AppInfo | null
   bridgeStatus: BridgeStatusEvent | null
   /** 能力闸门开关（当前生效值） */
   gateSettings: GateSettings
@@ -116,6 +119,16 @@ interface AppState {
   settleConfirmation: (approved: boolean) => void
 }
 
+/** 当前版本号：优先 app.info()，读取失败时回退到自动更新状态里的版本 */
+export function resolveAppVersion(
+  appInfo: AppInfo | null,
+  updateState: UpdateState | null
+): string | null {
+  if (appInfo?.version) return appInfo.version
+  const fallback = updateState?.currentVersion
+  return fallback && fallback !== '0.0.0' ? fallback : null
+}
+
 function lastActive(openIds: string[], removed: string, activeId: string | null): string | null {
   const remaining = openIds.filter((id) => id !== removed)
   if (activeId !== removed) return activeId
@@ -149,6 +162,7 @@ export const useApp = create<AppState>((set, get) => ({
   launchAtLogin: false,
   notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   updateState: null,
+  appInfo: null,
   bridgeStatus: null,
   gateSettings: { ...DEFAULT_GATE_SETTINGS },
   archivePrivacy: null,
@@ -169,9 +183,6 @@ export const useApp = create<AppState>((set, get) => ({
         window.awp.onEmbedHint(({ bridge }) => {
           if (bridge) set({ bridgeStatus: bridge })
         })
-        void window.awp.app.info().then(({ bridge }) => {
-          if (bridge && !get().bridgeStatus) set({ bridgeStatus: bridge })
-        }).catch((error) => set({ error: String(error) }))
       }
       const [
         agents,
@@ -181,7 +192,8 @@ export const useApp = create<AppState>((set, get) => ({
         appearance,
         launchAtLogin,
         notificationPrefs,
-        updateState
+        updateState,
+        appInfo
       ] = await Promise.all([
         window.awp.agents.list(),
         window.awp.workspaces.list(),
@@ -190,7 +202,12 @@ export const useApp = create<AppState>((set, get) => ({
         window.awp.settings.getAppearance(),
         window.awp.settings.getLaunchAtLogin(),
         window.awp.settings.getNotifications(),
-        window.awp.settings.getAutoUpdate()
+        window.awp.settings.getAutoUpdate(),
+        // 版本信息读取失败不应拖垮整个初始化，但保留错误提示
+        window.awp.app.info().catch((error) => {
+          set({ error: String(error) })
+          return null
+        })
       ])
       const gateSettings = await window.awp.security.getSettings()
       const runningCli = sessions.find(
@@ -209,6 +226,9 @@ export const useApp = create<AppState>((set, get) => ({
         launchAtLogin,
         notificationPrefs,
         updateState,
+        appInfo,
+        // 快照晚于实时握手事件返回时，保留较新的桥接状态
+        bridgeStatus: get().bridgeStatus ?? appInfo?.bridge ?? null,
         gateSettings,
         loaded: true,
         openIds: runningCli ? [runningCli.id] : [],

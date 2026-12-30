@@ -6,7 +6,7 @@ import {
   TERMINAL_FONT_CHOICES
 } from '@awp/core'
 import { cn } from '@awp/ui'
-import { useApp } from '../store'
+import { resolveAppVersion, useApp } from '../store'
 import { PrivacyNoticeBody } from './PrivacyNotice'
 
 const WEIGHTS = [300, 400, 500, 600, 700]
@@ -71,6 +71,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const notificationPrefs = useApp((state) => state.notificationPrefs)
   const setNotificationPrefs = useApp((state) => state.setNotificationPrefs)
   const updateState = useApp((state) => state.updateState)
+  const appInfo = useApp((state) => state.appInfo)
+  const version = resolveAppVersion(appInfo, updateState)
   const setAutoUpdateEnabled = useApp((state) => state.setAutoUpdateEnabled)
   const checkForUpdate = useApp((state) => state.checkForUpdate)
   const gate = useApp((state) => state.gateSettings)
@@ -485,6 +487,40 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             >
               <div>$ pnpm dev</div>
               <div className="text-emerald-300">✓ 0 error · 中文字形 ABCDEF 0123456789</div>
+            </div>
+          </Section>
+
+          <div className="flex items-center gap-2 pt-1">
+            <span className="text-[12px] font-medium text-slate-400">关于</span>
+            <span className="h-px flex-1 bg-[var(--border-default)]" />
+            <span className="text-[11px] text-slate-600">版本与运行环境</span>
+          </div>
+
+          <Section title="关于" hint={version ? `当前版本 v${version}` : '正在读取版本…'}>
+            <div className="space-y-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[12.5px] text-slate-300">AgentWorkPlatform</div>
+                  <div className="text-[11px] text-slate-500">
+                    统一管理本机所有编程 Agent 的桌面工作台
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-md border border-[var(--border-accent)] bg-[var(--bg-accent-soft)] px-2 py-0.5 font-mono text-[12px] text-slate-100">
+                  {version ? `v${version}` : '…'}
+                </span>
+              </div>
+              {appInfo && (
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-[var(--border-default)] pt-2 text-[11px]">
+                  <dt className="text-slate-500">Electron</dt>
+                  <dd className="text-right font-mono text-slate-400">{appInfo.electron || '—'}</dd>
+                  <dt className="text-slate-500">Chromium</dt>
+                  <dd className="text-right font-mono text-slate-400">{appInfo.chrome || '—'}</dd>
+                  <dt className="text-slate-500">Node</dt>
+                  <dd className="text-right font-mono text-slate-400">{appInfo.node || '—'}</dd>
+                  <dt className="text-slate-500">平台</dt>
+                  <dd className="text-right font-mono text-slate-400">{appInfo.platform || '—'}</dd>
+                </dl>
+              )}
             </div>
           </Section>
         </div>
