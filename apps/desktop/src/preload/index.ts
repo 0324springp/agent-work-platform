@@ -9,6 +9,8 @@ import type {
   ArchivePrivacy,
   AwpApi,
   EmbedHintEvent,
+  NativeAgentEvent,
+  NativeAgentToolApprovalRequest,
   NotificationEvent,
   SessionWaitingEvent,
   SessionsChangedEvent,
@@ -130,6 +132,41 @@ const api: AwpApi = {
     commit: (repoId, message) => invoke(IPC.gitCommit, { repoId, message }),
     revertFile: (repoId, path) => invoke(IPC.gitRevertFile, { repoId, path })
   },
+  nativeAgent: {
+    listThreads: () => invoke(IPC.nativeAgentListThreads),
+    createThread: (input) => invoke(IPC.nativeAgentCreateThread, input),
+    openThread: (threadId) => invoke(IPC.nativeAgentOpenThread, { threadId }),
+    deleteThread: (threadId) => invoke(IPC.nativeAgentDeleteThread, { threadId }),
+    renameThread: (threadId, title) => invoke(IPC.nativeAgentRenameThread, { threadId, title }),
+    sendPrompt: (threadId, text, modelOverride) =>
+      invoke(IPC.nativeAgentSendPrompt, { threadId, text, modelOverride }),
+    abort: (threadId) => invoke(IPC.nativeAgentAbort, { threadId }),
+    respondApproval: (requestId, decision) =>
+      invoke(IPC.nativeAgentRespondApproval, { requestId, decision }),
+    listModels: () => invoke(IPC.nativeAgentListModels),
+    listByokConfigs: () => invoke(IPC.nativeAgentListByokConfigs),
+    saveByokConfig: (input) => invoke(IPC.nativeAgentSaveByokConfig, input),
+    deleteByokConfig: (id) => invoke(IPC.nativeAgentDeleteByokConfig, { id }),
+    testByokConnection: (input) => invoke(IPC.nativeAgentTestByokConnection, input),
+    pickFolder: () => invoke(IPC.nativeAgentPickFolder),
+    getGitBranch: (dirPath) => invoke(IPC.nativeAgentGetGitBranch, { dirPath }),
+    setPermissionMode: (threadId, mode) =>
+      invoke(IPC.nativeAgentSetPermissionMode, { threadId, mode }),
+    listSshHosts: () => invoke(IPC.nativeAgentListSshHosts),
+    saveSshHost: (input) => invoke(IPC.nativeAgentSaveSshHost, input),
+    deleteSshHost: (id) => invoke(IPC.nativeAgentDeleteSshHost, { id }),
+    listFiles: (dirPath, query) => invoke(IPC.nativeAgentListFiles, { dirPath, query }),
+    compact: (threadId) => invoke(IPC.nativeAgentCompact, { threadId }),
+    revealFolder: (dirPath) => invoke(IPC.nativeAgentRevealFolder, { dirPath }),
+    getOverview: () => invoke(IPC.nativeAgentGetOverview),
+    saveMcpServers: (servers) => invoke(IPC.nativeAgentSaveMcpServers, servers),
+    openConfigDir: (sub) => invoke(IPC.nativeAgentOpenConfigDir, { sub }),
+    listExtensionCommands: (cwd) => invoke(IPC.nativeAgentListExtensionCommands, { cwd }),
+    importResource: (kind, mode) => invoke(IPC.nativeAgentImportResource, { kind, mode }),
+    removeResource: (kind, id) => invoke(IPC.nativeAgentRemoveResource, { kind, id }),
+    getUseGlobalDir: () => invoke(IPC.nativeAgentGetUseGlobalDir),
+    setUseGlobalDir: (enabled) => invoke(IPC.nativeAgentSetUseGlobalDir, enabled)
+  },
   onPtyData: (callback) => subscribe(IPC.evtPtyData, callback),
   onPtyExit: (callback) => subscribe(IPC.evtPtyExit, callback),
   onSessionsChanged: (callback) =>
@@ -148,7 +185,13 @@ const api: AwpApi = {
     ),
   onNotification: (callback) =>
     subscribe<NotificationEvent>(IPC.evtNotification, (payload) => callback(payload)),
-  onUpdate: (callback) => subscribe<UpdateState>(IPC.evtUpdate, (payload) => callback(payload))
+  onUpdate: (callback) => subscribe<UpdateState>(IPC.evtUpdate, (payload) => callback(payload)),
+  onNativeAgentEvent: (callback) =>
+    subscribe<NativeAgentEvent>(IPC.evtNativeAgentEvent, (payload) => callback(payload)),
+  onNativeAgentApproval: (callback) =>
+    subscribe<NativeAgentToolApprovalRequest>(IPC.evtNativeAgentApproval, (payload) =>
+      callback(payload)
+    )
 }
 
 contextBridge.exposeInMainWorld('awp', api)

@@ -37,9 +37,23 @@
 ### 其它目录
 
 ```
+~/.pi/agent/models.json       # 自定义 / 外部 Provider 与模型定义（如 Magpie / Qwen / Sensenova）
+~/.pi/agent/settings.json     # pi 全局配置（含 enabledModels 模型筛选列表）
 ~/.pi/agent/skills/           # 技能（含 archify 等，含较大示例资源，扫描时排除）
 ~/.pi/agent/pi-plan/checkpoints/<uuid>/*.json
 ```
+
+## 原生 Agent 模型加载与筛选（`stream-router.ts`）
+
+开启「使用本机 `~/.pi/agent` 配置」后，桌面端 `apps/desktop/src/main/native-agent/stream-router.ts` 会将桌面端 BYOK vault 与外部 `~/.pi/agent/models.json` 合并展示：
+
+- **Provider 去重**：外部 `models.json` 中与 BYOK vault 同名的 `providerId` 会被跳过，避免重复。
+- **`syncPiModelsConfig` 合并写入**：同步桌面端 BYOK 配置到 `models.json` 时采用合并策略，保留 Magpie 等其他外部 Provider 与顶层字段。
+- **`enabledModels` 通配符语义（与 pi CLI 对齐）**：
+  - 若 `~/.pi/agent/settings.json` 中 `enabledModels` 为非空数组，桌面端按大小写不敏感的 `*` / `?` 通配符过滤，同时匹配 `providerId/modelId` 和 `modelId`。
+  - 例如：`deepseek/*` 既匹配 `deepseek` Provider 下的模型，也会匹配 `modelId` 为 `deepseek/deepseek-flash` 的 `magpie` 模型。
+  - 若未配置 `enabledModels` 或为空数组，则不过滤，展示全部模型。
+  - 若某外部 Provider（如 `magpie`）在 `models.json` 中有多个模型，但在 `enabledModels` 中只精确写了单个模型（如 `magpie/zhipu/glm-5.3-flash`），需改为 `magpie/*` 或逐个列出才会全部显示。
 
 ## 推测（需抽样验证）
 

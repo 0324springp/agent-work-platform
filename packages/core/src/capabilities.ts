@@ -668,6 +668,208 @@ const REGISTRY: ChannelDefinition[] = [
     capability: 'read',
     reason: '主进程 → 渲染层的窗口嵌入提示事件',
     registered: true
+  },
+
+  /* ---------------------------- native-agent ------------------------------ */
+  {
+    channel: IPC.nativeAgentListThreads,
+    capability: 'read',
+    reason: '读取本地原生 Agent 会话索引列表',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentCreateThread,
+    capability: 'write',
+    reason: '创建本地原生 Agent 会话索引与 JSONL 会话文件',
+    registered: true,
+    pathArgs: [
+      {
+        name: 'cwd',
+        scope: 'workspace-root',
+        access: 'write',
+        description: '可选工作区目录，缺省使用应用私有目录'
+      }
+    ]
+  },
+  {
+    channel: IPC.nativeAgentOpenThread,
+    capability: 'read',
+    reason: '打开并恢复指定本地原生 Agent 会话',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentDeleteThread,
+    capability: 'destructive',
+    reason: '删除本地原生 Agent 会话索引及其 JSONL 文件',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentRenameThread,
+    capability: 'write',
+    reason: '重命名本地原生 Agent 会话标题',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentSendPrompt,
+    capability: 'write',
+    reason: '向本地 pi AgentSession 发送消息，可能触发模型推理与经审批的本地工具执行',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentAbort,
+    capability: 'write',
+    reason: '中止当前原生 Agent 回合生成',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentRespondApproval,
+    capability: 'write',
+    reason: '返回用户对原生 Agent 工具调用的审批决定',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentListModels,
+    capability: 'read',
+    reason: '读取已配置的 BYOK 模型列表',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentListByokConfigs,
+    capability: 'read',
+    reason: '读取已保存的 BYOK 服务配置（API Key 已掩码）',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentSaveByokConfig,
+    capability: 'write',
+    reason: '使用 safeStorage 加密保存 BYOK 服务配置与 API Key',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentDeleteByokConfig,
+    capability: 'destructive',
+    reason: '删除已保存的 BYOK 服务配置及其 API Key',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentTestByokConnection,
+    capability: 'read',
+    reason: '向用户指定的 OpenAI-compatible 端点发送 /models 连通性探测请求',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentPickFolder,
+    capability: 'read',
+    reason: '弹出系统目录选择框选择 Agent 工作目录',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentGetGitBranch,
+    capability: 'read',
+    reason: '读取选定工作目录的 .git/HEAD 获取当前分支名',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentSetPermissionMode,
+    capability: 'write',
+    reason: '切换当前原生 Agent 会话的工具权限模式（默认审批 / 完全放行）',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentListSshHosts,
+    capability: 'read',
+    reason: '读取已保存的 SSH 主机配置列表（不含密码明文）',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentSaveSshHost,
+    capability: 'write',
+    reason: '使用 safeStorage 加密保存 SSH 主机配置',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentDeleteSshHost,
+    capability: 'destructive',
+    reason: '删除已保存的 SSH 主机配置',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentListFiles,
+    capability: 'read',
+    reason: '列出指定工作目录下的文件/目录用于 @ 提及补全',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentCompact,
+    capability: 'write',
+    reason: '触发当前原生 Agent 会话的上下文压缩',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentRevealFolder,
+    capability: 'read',
+    reason: '在系统文件管理器中打开已知对话项目的目录',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentGetOverview,
+    capability: 'read',
+    reason: '读取独立 pi-agent 配置目录下的技能、子代理、插件与 MCP 列表',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentSaveMcpServers,
+    capability: 'write',
+    reason: '保存 MCP Server 配置到独立 pi-agent/mcp.json',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentOpenConfigDir,
+    capability: 'read',
+    reason: '在资源管理器中打开应用私有的 pi-agent 子目录',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentListExtensionCommands,
+    capability: 'read',
+    reason: '读取隔离目录 pi-agent/extensions 下已加载扩展注册的斜杠命令',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentImportResource,
+    capability: 'write',
+    reason: '通过系统选择器将本地技能或插件复制到应用私有 pi-agent 目录',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentRemoveResource,
+    capability: 'destructive',
+    reason: '从应用私有 pi-agent 目录删除指定技能、子代理或插件',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentGetUseGlobalDir,
+    capability: 'read',
+    reason: '读取是否使用本机 ~/.pi/agent 共享配置（与 Magpie 互通）',
+    registered: true
+  },
+  {
+    channel: IPC.nativeAgentSetUseGlobalDir,
+    capability: 'write',
+    reason: '切换是否使用本机 ~/.pi/agent 共享配置目录',
+    registered: true
+  },
+  {
+    channel: IPC.evtNativeAgentEvent,
+    capability: 'read',
+    reason: '主进程 → 渲染层的原生 Agent 流式事件',
+    registered: true
+  },
+  {
+    channel: IPC.evtNativeAgentApproval,
+    capability: 'read',
+    reason: '主进程 → 渲染层的原生 Agent 工具审批请求事件',
+    registered: true
   }
 ]
 

@@ -17,6 +17,7 @@ import { startMaintenance } from './maintenance'
 import { getInstallIndex, startInstallDiscovery } from './agents/install-paths'
 import { startMsixDiscovery } from './agents/msix'
 import { invalidateAgentCache } from './agents/detect'
+import { piSessionHost } from './native-agent/pi-host'
 import { stopAllFileActivity, startFileActivity } from './file-activity'
 import { notificationService } from './notifications'
 import { initAutoUpdater } from './updater'
@@ -156,6 +157,7 @@ if (!gotLock) {
 
   app.on('window-all-closed', () => {
     ptyManager.killAll()
+    piSessionHost.disposeAll()
     windowSessionManager.killAll()
     thumbnailManager.dispose()
     embedManager.dispose()
@@ -169,6 +171,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     ptyManager.killAll()
+    piSessionHost.disposeAll()
     windowSessionManager.killAll()
     thumbnailManager.dispose()
     embedManager.dispose()

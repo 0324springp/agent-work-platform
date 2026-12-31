@@ -15,6 +15,7 @@ import { AgentDoctor } from './components/AgentDoctor'
 import { SettingsPanel } from './components/SettingsPanel'
 import { HistoryView } from './components/HistoryView'
 import { ActivityView } from './components/ActivityView'
+import { AgentView } from './components/AgentView/AgentView'
 import { ReviewView } from './components/ReviewView'
 import { QuickDispatch } from './components/QuickDispatch'
 import { ConfirmDialog } from './components/ConfirmDialog'
@@ -365,6 +366,17 @@ export default function App() {
               })}
             </div>
           </main>
+        </div>
+
+        {/* 板块 3：本产品原生 Agent（基于 pi-coding-agent 内核，BYOK 纯本地） */}
+        <div
+          className={
+            shellTab === 'agent'
+              ? 'flex min-h-0 min-w-0 flex-1 overflow-hidden'
+              : 'hidden'
+          }
+        >
+          <AgentView />
         </div>
       </div>
 

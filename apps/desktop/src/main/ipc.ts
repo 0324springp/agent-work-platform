@@ -48,6 +48,27 @@ import {
   type UpdateState
 } from '@awp/core'
 import { detectAgents, getAgent, invalidateAgentCache } from './agents/detect'
+import { piSessionHost } from './native-agent/pi-host'
+import {
+  deleteByokProviderConfig,
+  listByokProviderConfigs,
+  saveByokProviderConfig
+} from './native-agent/vault'
+import { listAvailableModels, testByokEndpoint } from './native-agent/stream-router'
+import { readGitBranch } from './native-agent/git-info'
+import { deleteSshHost, listSshHosts, saveSshHost } from './native-agent/ssh-store'
+import { listWorkspaceFiles } from './native-agent/file-suggest'
+import {
+  ensurePiConfigSubdir,
+  getAgentDirOverview,
+  importLocalResource,
+  listExtensionCommands,
+  readUseGlobalPiDir,
+  removeLocalResource,
+  saveMcpServers,
+  writeUseGlobalPiDir
+} from './native-agent/agent-config'
+import { basename } from 'node:path'
 import { startInstallDiscovery } from './agents/install-paths'
 import { startMsixDiscovery } from './agents/msix'
 import {
@@ -705,6 +726,273 @@ export function registerIpc(): void {
   handle(IPC.securityApprove, securityApproveSchema, ({ challengeId, token }) =>
     approveChallenge(challengeId, token)
   )
+
+  /* ------------------------------ native-agent ----------------------------- */
+
+  piSessionHost.attach(
+    (event) => broadcast(IPC.evtNativeAgentEvent, event),
+    (req) => broadcast(IPC.evtNativeAgentApproval, req)
+  )
+
+  const byokModelSchema = z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    contextWindow: z.number().int().positive().optional(),
+    maxTokens: z.number().int().positive().optional(),
+    enabled: z.boolean().optional()
+  })
+
+  handleVoid(IPC.nativeAgentListThreads, () => piSessionHost.listThreads())
+
+  handle(
+    IPC.nativeAgentCreateThread,
+    z.object({
+      title: z.string().optional(),
+      workspaceId: z.string().nullable().optional(),
+      cwd: z.string().optional(),
+      providerMode: z.enum(['byok', 'platform']).optional(),
+      providerId: z.string().min(1),
+      modelId: z.string().min(1),
+      permissionMode: z.enum(['ask', 'full_access']).optional(),
+      envKind: z.enum(['local', 'ssh']).optional(),
+      sshHostId: z.string().nullable().optional()
+    }),
+    (input) => piSessionHost.createThread(input)
+  )
+
+  handle(
+    IPC.nativeAgentOpenThread,
+    z.object({ threadId: z.string().min(1) }),
+    ({ threadId }) => piSessionHost.openThread(threadId)
+  )
+
+  handle(
+    IPC.nativeAgentDeleteThread,
+    z.object({ threadId: z.string().min(1) }),
+    ({ threadId }) => piSessionHost.deleteThread(threadId)
+  )
+
+  handle(
+    IPC.nativeAgentRenameThread,
+    z.object({ threadId: z.string().min(1), title: z.string().min(1) }),
+    ({ threadId, title }) => piSessionHost.renameThread(threadId, title)
+  )
+
+  handle(
+    IPC.nativeAgentSendPrompt,
+    z.object({
+      threadId: z.string().min(1),
+      text: z.string().min(1),
+      modelOverride: z
+        .object({
+          providerId: z.string().min(1),
+          modelId: z.string().min(1)
+        })
+        .optional()
+    }),
+    ({ threadId, text, modelOverride }) =>
+      piSessionHost.sendPrompt(threadId, text, modelOverride)
+  )
+
+  handle(
+    IPC.nativeAgentAbort,
+    z.object({ threadId: z.string().min(1) }),
+    ({ threadId }) => piSessionHost.abort(threadId)
+  )
+
+  handle(
+    IPC.nativeAgentRespondApproval,
+    z.object({
+      requestId: z.string().min(1),
+      decision: z.enum(['allow_once', 'allow_session', 'deny'])
+    }),
+    ({ requestId, decision }) => piSessionHost.respondApproval(requestId, decision)
+  )
+
+  handleVoid(IPC.nativeAgentListModels, () => listAvailableModels())
+  handleVoid(IPC.nativeAgentListByokConfigs, () => listByokProviderConfigs())
+
+  handle(
+    IPC.nativeAgentSaveByokConfig,
+    z.object({
+      id: z.string().optional(),
+      name: z.string().min(1),
+      baseUrl: z.string().url(),
+      apiKey: z.string().optional(),
+      models: z.array(byokModelSchema).min(1)
+    }),
+    (input) => {
+      const saved = saveByokProviderConfig(input)
+      piSessionHost.invalidateProvider(saved.id)
+      return saved
+    }
+  )
+
+  handle(
+    IPC.nativeAgentDeleteByokConfig,
+    z.object({ id: z.string().min(1) }),
+    ({ id }) => {
+      piSessionHost.invalidateProvider(id)
+      deleteByokProviderConfig(id)
+    }
+  )
+
+  handle(
+    IPC.nativeAgentTestByokConnection,
+    z.object({
+      id: z.string().optional(),
+      baseUrl: z.string().url(),
+      apiKey: z.string().optional()
+    }),
+    (input) => testByokEndpoint(input)
+  )
+
+  handleVoid(IPC.nativeAgentPickFolder, async () => {
+    const res = await dialog.showOpenDialog({
+      properties: ['openDirectory']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    const dirPath = res.filePaths[0]
+    return {
+      path: dirPath,
+      name: basename(dirPath) || dirPath,
+      gitBranch: readGitBranch(dirPath)
+    }
+  })
+
+  handle(
+    IPC.nativeAgentGetGitBranch,
+    z.object({ dirPath: z.string().min(1) }),
+    ({ dirPath }) => readGitBranch(dirPath)
+  )
+
+  handle(
+    IPC.nativeAgentSetPermissionMode,
+    z.object({
+      threadId: z.string().min(1),
+      mode: z.enum(['ask', 'full_access'])
+    }),
+    ({ threadId, mode }) => piSessionHost.setPermissionMode(threadId, mode)
+  )
+
+  handleVoid(IPC.nativeAgentListSshHosts, () => listSshHosts())
+
+  handle(
+    IPC.nativeAgentSaveSshHost,
+    z.object({
+      id: z.string().optional(),
+      name: z.string().min(1),
+      host: z.string().min(1),
+      port: z.number().int().positive().max(65535).optional(),
+      user: z.string().min(1),
+      remotePath: z.string().optional(),
+      privateKeyPath: z.string().optional(),
+      password: z.string().optional()
+    }),
+    (input) => saveSshHost(input)
+  )
+
+  handle(
+    IPC.nativeAgentDeleteSshHost,
+    z.object({ id: z.string().min(1) }),
+    ({ id }) => deleteSshHost(id)
+  )
+
+  handle(
+    IPC.nativeAgentListFiles,
+    z.object({ dirPath: z.string().min(1), query: z.string().optional() }),
+    ({ dirPath, query }) => listWorkspaceFiles(dirPath, query ?? '')
+  )
+
+  handle(
+    IPC.nativeAgentCompact,
+    z.object({ threadId: z.string().min(1) }),
+    ({ threadId }) => piSessionHost.compact(threadId)
+  )
+
+  handle(
+    IPC.nativeAgentRevealFolder,
+    z.object({ dirPath: z.string().min(1) }),
+    async ({ dirPath }) => {
+      const target = dirPath.toLowerCase()
+      const knownThreads = piSessionHost.listThreads()
+      const knownWorkspaces = listWorkspaces()
+      const allowed =
+        knownThreads.some((t) => t.cwd.toLowerCase() === target) ||
+        knownWorkspaces.some((w) => w.path.toLowerCase() === target)
+      if (!allowed) {
+        throw new Error('只能打开已关联工作区或对话记录的项目目录')
+      }
+      await shell.openPath(dirPath)
+    }
+  )
+
+  handleVoid(IPC.nativeAgentGetOverview, () => getAgentDirOverview())
+
+  handle(
+    IPC.nativeAgentSaveMcpServers,
+    z.array(
+      z.object({
+        name: z.string().min(1),
+        command: z.string(),
+        args: z.array(z.string()),
+        url: z.string().optional(),
+        enabled: z.boolean()
+      })
+    ),
+    (servers) => saveMcpServers(servers)
+  )
+
+  handle(
+    IPC.nativeAgentOpenConfigDir,
+    z.object({
+      sub: z.enum(['root', 'skills', 'agents', 'extensions', 'sessions']).optional()
+    }),
+    async ({ sub }) => {
+      await shell.openPath(ensurePiConfigSubdir(sub ?? 'root'))
+    }
+  )
+
+  handle(
+    IPC.nativeAgentListExtensionCommands,
+    z.object({ cwd: z.string().optional() }).optional(),
+    (input) => listExtensionCommands(input?.cwd)
+  )
+
+  handle(
+    IPC.nativeAgentImportResource,
+    z.object({
+      kind: z.enum(['skill', 'extension']),
+      mode: z.enum(['directory', 'file'])
+    }),
+    async ({ kind, mode }) => {
+      const res = await dialog.showOpenDialog({
+        properties: [mode === 'directory' ? 'openDirectory' : 'openFile'],
+        ...(mode === 'file'
+          ? { filters: [{ name: 'Pi Extension', extensions: ['ts', 'js', 'mjs'] }] }
+          : {})
+      })
+      if (res.canceled || !res.filePaths[0]) return null
+      return importLocalResource(kind, res.filePaths[0])
+    }
+  )
+
+  handle(
+    IPC.nativeAgentRemoveResource,
+    z.object({
+      kind: z.enum(['skill', 'agent', 'extension']),
+      id: z.string().min(1)
+    }),
+    ({ kind, id }) => removeLocalResource(kind, id)
+  )
+
+  handleVoid(IPC.nativeAgentGetUseGlobalDir, () => readUseGlobalPiDir())
+
+  handle(IPC.nativeAgentSetUseGlobalDir, z.boolean(), (enabled) => {
+    const next = writeUseGlobalPiDir(enabled)
+    piSessionHost.invalidateAll()
+    return next
+  })
 
   log.info('IPC 已注册')
 }

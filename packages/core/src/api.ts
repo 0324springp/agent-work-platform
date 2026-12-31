@@ -1,5 +1,24 @@
 import type { ArchivePrivacy } from './privacy'
 import type {
+  AgentDirOverview,
+  AgentExtensionCommand,
+  AgentMcpServer,
+  ByokConnectionTestResult,
+  ByokProviderConfig,
+  ByokProviderSaveInput,
+  NativeAgentApprovalDecision,
+  NativeAgentCreateThreadInput,
+  NativeAgentEvent,
+  NativeAgentModelItem,
+  NativeAgentPermissionMode,
+  NativeAgentThreadDetail,
+  NativeAgentThreadMeta,
+  NativeAgentToolApprovalRequest,
+  PickedFolderInfo,
+  SshHostConfig,
+  SshHostSaveInput
+} from './native-agent'
+import type {
   ActivityEvent,
   AgentRuntime,
   AppearanceMode,
@@ -181,6 +200,52 @@ export interface AwpApi {
     commit(repoId: string, message: string): Promise<GitCommitResult>
     revertFile(repoId: string, path: string): Promise<void>
   }
+  nativeAgent: {
+    listThreads(): Promise<NativeAgentThreadMeta[]>
+    createThread(input: NativeAgentCreateThreadInput): Promise<NativeAgentThreadDetail>
+    openThread(threadId: string): Promise<NativeAgentThreadDetail>
+    deleteThread(threadId: string): Promise<void>
+    renameThread(threadId: string, title: string): Promise<NativeAgentThreadMeta>
+    sendPrompt(
+      threadId: string,
+      text: string,
+      modelOverride?: { providerId: string; modelId: string }
+    ): Promise<void>
+    abort(threadId: string): Promise<void>
+    respondApproval(requestId: string, decision: NativeAgentApprovalDecision): Promise<void>
+    listModels(): Promise<NativeAgentModelItem[]>
+    listByokConfigs(): Promise<ByokProviderConfig[]>
+    saveByokConfig(input: ByokProviderSaveInput): Promise<ByokProviderConfig>
+    deleteByokConfig(id: string): Promise<void>
+    testByokConnection(input: {
+      id?: string
+      baseUrl: string
+      apiKey?: string
+    }): Promise<ByokConnectionTestResult>
+    pickFolder(): Promise<PickedFolderInfo | null>
+    getGitBranch(dirPath: string): Promise<string | null>
+    setPermissionMode(threadId: string, mode: NativeAgentPermissionMode): Promise<void>
+    listSshHosts(): Promise<SshHostConfig[]>
+    saveSshHost(input: SshHostSaveInput): Promise<SshHostConfig>
+    deleteSshHost(id: string): Promise<void>
+    listFiles(
+      dirPath: string,
+      query?: string
+    ): Promise<Array<{ path: string; isDir: boolean }>>
+    compact(threadId: string): Promise<void>
+    revealFolder(dirPath: string): Promise<void>
+    getOverview(): Promise<AgentDirOverview>
+    saveMcpServers(servers: AgentMcpServer[]): Promise<AgentMcpServer[]>
+    openConfigDir(sub?: 'root' | 'skills' | 'agents' | 'extensions' | 'sessions'): Promise<void>
+    listExtensionCommands(cwd?: string): Promise<AgentExtensionCommand[]>
+    importResource(
+      kind: 'skill' | 'extension',
+      mode: 'directory' | 'file'
+    ): Promise<{ ok: boolean; name?: string; error?: string } | null>
+    removeResource(kind: 'skill' | 'agent' | 'extension', id: string): Promise<void>
+    getUseGlobalDir(): Promise<boolean>
+    setUseGlobalDir(enabled: boolean): Promise<boolean>
+  }
   onPtyData(callback: (event: PtyDataEvent) => void): () => void
   onPtyExit(callback: (event: PtyExitEvent) => void): () => void
   onSessionsChanged(callback: (event: SessionsChangedEvent) => void): () => void
@@ -195,4 +260,8 @@ export interface AwpApi {
   ): () => void
   onNotification(callback: (event: NotificationEvent) => void): () => void
   onUpdate(callback: (state: UpdateState) => void): () => void
+  onNativeAgentEvent(callback: (event: NativeAgentEvent) => void): () => void
+  onNativeAgentApproval(
+    callback: (req: NativeAgentToolApprovalRequest) => void
+  ): () => void
 }

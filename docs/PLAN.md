@@ -61,7 +61,7 @@ Electron 通过 `win.getNativeWindowHandle()` 把 HWND 交给 bridge；bridge �
 
 ```
 apps/desktop
- ├─ main/       进程监管、PTY、fs watch、SQLite、会话发现
+ ├─ main/       进程监管、PTY、fs watch、SQLite、会话发现、native-agent（内置 pi 会话托管与模型合并）
  ├─ preload/    contextIsolation + 类型化 IPC
  └─ renderer/   React + Vite + xterm.js
 packages/core       领域模型、IPC 契约与纯逻辑（等待检测 / 改动信号 / live↔archive 配对）
