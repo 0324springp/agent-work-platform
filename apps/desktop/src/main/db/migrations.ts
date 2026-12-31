@@ -281,6 +281,29 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_sessions_workspace ON sessions(workspace_id);
   CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status);
   CREATE INDEX IF NOT EXISTS idx_sessions_archive_session ON sessions(archive_session_id);
+  `,
+
+  /* v12 —— 本产品原生 Agent（pi-coding-agent 内核）轻量会话索引表。
+   * 对话正文、分支树与 Compaction 全由 pi 原生 SessionManager JSONL 负责。 */
+  `
+  CREATE TABLE IF NOT EXISTS native_agent_threads (
+    id                  TEXT PRIMARY KEY,
+    title               TEXT NOT NULL,
+    workspace_id        TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+    cwd                 TEXT NOT NULL,
+    session_file        TEXT NOT NULL UNIQUE,
+    provider_mode       TEXT NOT NULL DEFAULT 'byok',
+    provider_id         TEXT NOT NULL,
+    model_id            TEXT NOT NULL,
+    total_input_tokens  INTEGER NOT NULL DEFAULT 0,
+    total_output_tokens INTEGER NOT NULL DEFAULT 0,
+    total_credits_cost  INTEGER NOT NULL DEFAULT 0,
+    created_at          INTEGER NOT NULL,
+    updated_at          INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_native_agent_threads_updated
+    ON native_agent_threads(updated_at DESC);
   `
 ]
 
@@ -381,7 +404,8 @@ export const MIGRATION_GUARDS: Array<((db: SqliteLike) => boolean) | null> = [
     hasColumn(db, 'sessions', 'archive_session_id') &&
     tableExists(db, 'live_events'),
   (db) => tableExists(db, 'change_snapshot_files'),
-  (db) => isColumnNullable(db, 'sessions', 'workspace_id')
+  (db) => isColumnNullable(db, 'sessions', 'workspace_id'),
+  (db) => tableExists(db, 'native_agent_threads')
 ]
 
 /**
@@ -398,6 +422,7 @@ export const MIGRATION_COLUMNS: string[][] = [
   ['change_sets.title'],
   [],
   ['sessions.waiting_since', 'sessions.waiting_reason', 'sessions.archive_session_id'],
+  [],
   [],
   []
 ]

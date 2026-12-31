@@ -163,6 +163,19 @@ export function GlobalNavBar({
               {guiRunning}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setShellTab('agent')}
+            className={cn(
+              'flex items-center gap-1.5 rounded-md px-3 py-1 text-[12px] font-medium transition-colors',
+              shellTab === 'agent'
+                ? 'bg-[var(--bg-selected)] text-slate-100 ring-1 ring-inset ring-[var(--border-accent)]'
+                : 'text-slate-400 hover:bg-[var(--bg-hover)] hover:text-slate-200'
+            )}
+          >
+            <span>Agent</span>
+          </button>
         </nav>
       </div>
 

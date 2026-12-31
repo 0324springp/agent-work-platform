@@ -112,6 +112,38 @@ export const IPC = {
   /** 确认一次破坏性操作（主进程校验挑战令牌） */
   securityApprove: 'security:approve',
 
+  /* ---------------------------- native-agent ------------------------------ */
+  nativeAgentListThreads: 'native-agent:list-threads',
+  nativeAgentCreateThread: 'native-agent:create-thread',
+  nativeAgentOpenThread: 'native-agent:open-thread',
+  nativeAgentDeleteThread: 'native-agent:delete-thread',
+  nativeAgentRenameThread: 'native-agent:rename-thread',
+  nativeAgentSendPrompt: 'native-agent:send-prompt',
+  nativeAgentAbort: 'native-agent:abort',
+  nativeAgentRespondApproval: 'native-agent:respond-approval',
+  nativeAgentListModels: 'native-agent:list-models',
+  nativeAgentListByokConfigs: 'native-agent:list-byok-configs',
+  nativeAgentSaveByokConfig: 'native-agent:save-byok-config',
+  nativeAgentDeleteByokConfig: 'native-agent:delete-byok-config',
+  nativeAgentTestByokConnection: 'native-agent:test-byok-connection',
+  nativeAgentPickFolder: 'native-agent:pick-folder',
+  nativeAgentGetGitBranch: 'native-agent:get-git-branch',
+  nativeAgentSetPermissionMode: 'native-agent:set-permission-mode',
+  nativeAgentListSshHosts: 'native-agent:list-ssh-hosts',
+  nativeAgentSaveSshHost: 'native-agent:save-ssh-host',
+  nativeAgentDeleteSshHost: 'native-agent:delete-ssh-host',
+  nativeAgentListFiles: 'native-agent:list-files',
+  nativeAgentCompact: 'native-agent:compact',
+  nativeAgentRevealFolder: 'native-agent:reveal-folder',
+  nativeAgentGetOverview: 'native-agent:get-overview',
+  nativeAgentSaveMcpServers: 'native-agent:save-mcp-servers',
+  nativeAgentOpenConfigDir: 'native-agent:open-config-dir',
+  nativeAgentListExtensionCommands: 'native-agent:list-extension-commands',
+  nativeAgentImportResource: 'native-agent:import-resource',
+  nativeAgentRemoveResource: 'native-agent:remove-resource',
+  nativeAgentGetUseGlobalDir: 'native-agent:get-use-global-dir',
+  nativeAgentSetUseGlobalDir: 'native-agent:set-use-global-dir',
+
   evtPtyData: 'evt:pty:data',
   evtPtyExit: 'evt:pty:exit',
   evtSessionsChanged: 'evt:sessions:changed',
@@ -123,7 +155,9 @@ export const IPC = {
   evtNotification: 'evt:notification',
   evtUpdate: 'evt:update',
   evtEmbedLost: 'evt:embed:lost',
-  evtEmbedHint: 'evt:embed:hint'
+  evtEmbedHint: 'evt:embed:hint',
+  evtNativeAgentEvent: 'evt:native-agent:event',
+  evtNativeAgentApproval: 'evt:native-agent:approval'
 } as const
 
 /** 通道名联合类型 */

@@ -22,7 +22,7 @@ import {
 import { applyTheme, type ResolvedTheme } from './theme'
 import { loadArchivePrivacy, syncPrivacyProgress } from './onboarding-storage'
 
-export type ShellTab = 'projects' | 'tools'
+export type ShellTab = 'projects' | 'tools' | 'agent'
 export type AppView = 'workspace' | 'history' | 'activity' | 'review'
 export type ToolView = 'overview' | 'window' | 'history'
 
@@ -31,7 +31,8 @@ const SHELL_TAB_KEY = 'awp.shellTab'
 function readShellTab(): ShellTab {
   try {
     const saved = window.localStorage.getItem(SHELL_TAB_KEY)
-    return saved === 'tools' ? 'tools' : 'projects'
+    if (saved === 'tools' || saved === 'agent') return saved
+    return 'projects'
   } catch {
     return 'projects'
   }
