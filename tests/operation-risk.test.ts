@@ -151,6 +151,6 @@ test('判定结果结构完整：等级、原因、涉及的路径都在', () =>
 
 test('能力分布统计与登记表条数一致', () => {
   const distribution = capabilityDistribution()
-  // 79 条基线 + 5 条 security 通道 + P2-6 的 2 条归档开关通道 + 应用内浮层 1 条
-  assert.equal(distribution.read + distribution.write + distribution.destructive, 87)
+  // 79 条基线 + 5 条 security 通道 + P2-6 的 2 条归档开关通道 + 应用内浮层 1 条 + native-agent 32 条
+  assert.equal(distribution.read + distribution.write + distribution.destructive, 119)
 })
